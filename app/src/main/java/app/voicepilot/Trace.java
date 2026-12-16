@@ -14,6 +14,7 @@ final class Trace {
 
     static synchronized void log(String line) {
         lines.addFirst(CLOCK.format(new Date()) + "  " + line);
+        android.util.Log.i("VoicePilot", line); // live view: adb logcat -s VoicePilot
         while (lines.size() > MAX) lines.removeLast();
     }
 

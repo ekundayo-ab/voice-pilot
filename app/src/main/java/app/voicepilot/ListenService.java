@@ -107,6 +107,7 @@ public class ListenService extends Service implements Ears.Listener {
 
     @Override
     public void onSentence(String text) {
+        if (gone) return; // ears of an old, stopped listener can still deliver a sentence
         // "Stop" / "shut up" always get through, whatever Pilot is doing.
         if (Attention.urgent(text)) { attention.hear(text); return; }
         if (Mouth.busy()) {
@@ -148,8 +149,11 @@ public class ListenService extends Service implements Ears.Listener {
                 .build();
     }
 
+    private volatile boolean gone;
+
     @Override
     public void onDestroy() {
+        gone = true;
         running = false;
         main.removeCallbacksAndMessages(null);
         Agent.stop();

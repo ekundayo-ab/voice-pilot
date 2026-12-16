@@ -61,6 +61,7 @@ class Attention {
             Trace.log("told to back off: only answering to \"Pilot\" for 3 minutes");
             return;
         }
+        if (ordered.isShutdown()) return; // a stopped listener's last words: drop them, don't crash
         ordered.execute(() -> decide(sentence));
     }
 
