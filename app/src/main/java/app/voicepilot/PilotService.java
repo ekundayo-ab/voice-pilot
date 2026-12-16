@@ -142,7 +142,52 @@ public class PilotService extends AccessibilityService {
 
     // --- Acting (coordinates in real screen pixels) ---
 
-    String tap(int x, int y) { return gesture(x, y, x, y, 60, "Tapped."); }
+    /**
+     * Taps a point. A button there gets a direct click: permission pop-ups and other protected screens ignore touches
+     * while Pilot's overlay is on screen (tapjacking protection), but accept clicks. Maps, games, drawings: a real touch.
+     */
+    String tap(int x, int y) {
+        AccessibilityNodeInfo button = buttonAt(x, y);
+        if (button != null) {
+            glide(x, y);
+            if (button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { Trace.log("  click at " + x + "," + y); return "Tapped."; }
+        }
+        Trace.log("  touch at " + x + "," + y);
+        return gesture(x, y, x, y, 60, "Tapped.");
+    }
+
+    /** The smallest clickable thing under a point, in the topmost app window there; null if it's big (a map, a canvas). */
+    private AccessibilityNodeInfo buttonAt(int x, int y) {
+        java.util.List<android.view.accessibility.AccessibilityWindowInfo> windows = new java.util.ArrayList<>(getWindows());
+        windows.sort((a, b) -> b.getLayer() - a.getLayer());
+        android.graphics.Rect r = new android.graphics.Rect();
+        for (android.view.accessibility.AccessibilityWindowInfo w : windows) {
+            if (w.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue; // our own
+            w.getBoundsInScreen(r);
+            if (!r.contains(x, y)) continue;
+            AccessibilityNodeInfo hit = deepestAt(w.getRoot(), x, y);
+            for (AccessibilityNodeInfo n = hit; n != null; n = n.getParent()) {
+                if (!n.isClickable()) continue;
+                n.getBoundsInScreen(r);
+                android.graphics.Rect screen = getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics().getBounds();
+                return (long) r.width() * r.height() < (long) screen.width() * screen.height() / 5 ? n : null;
+            }
+            return null; // the top window here has no button at this point: a real touch
+        }
+        return null;
+    }
+
+    private static AccessibilityNodeInfo deepestAt(AccessibilityNodeInfo n, int x, int y) {
+        if (n == null || !n.isVisibleToUser()) return null;
+        android.graphics.Rect r = new android.graphics.Rect();
+        n.getBoundsInScreen(r);
+        if (!r.contains(x, y)) return null;
+        for (int i = n.getChildCount() - 1; i >= 0; i--) { // later children draw on top
+            AccessibilityNodeInfo hit = deepestAt(n.getChild(i), x, y);
+            if (hit != null) return hit;
+        }
+        return n;
+    }
 
     /** Taps element #n from the last screen: a direct click if it accepts one, else a tap on its centre. */
     String tapElement(int n) {
@@ -152,7 +197,11 @@ public class PilotService extends AccessibilityService {
         node.getBoundsInScreen(r);
         glide(r.centerX(), r.centerY());
         for (AccessibilityNodeInfo n2 = node; n2 != null; n2 = n2.getParent()) {
-            if (n2.isClickable()) return n2.performAction(AccessibilityNodeInfo.ACTION_CLICK) ? "Tapped." : tap(r.centerX(), r.centerY());
+            if (n2.isClickable()) {
+                boolean ok = n2.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                Trace.log("  click #" + n + " " + n2.getViewIdResourceName() + ": " + (ok ? "accepted" : "refused, tapping"));
+                return ok ? "Tapped." : tap(r.centerX(), r.centerY());
+            }
         }
         return tap(r.centerX(), r.centerY());
     }
@@ -469,6 +518,27 @@ public class PilotService extends AccessibilityService {
         return exact != null ? exact : starts != null ? starts : part != null ? part : close;
     }
 
+    /** Starts turn-by-turn in Maps. "Near me" makes Maps pick the nearest match and start at once (plain "pharmacy" lists them). */
+    String navigate(String place, boolean nearest, String mode) {
+        String q = place.trim() + (nearest ? " near me" : "");
+        String m = mode == null ? "" : mode.startsWith("walk") ? "&mode=w" : mode.startsWith("bi") ? "&mode=b" : "";
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(q) + m))
+                .setPackage("com.google.android.apps.maps").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception e) {
+            return "Google Maps is not installed: " + e.getMessage();
+        }
+        for (int i = 0; i < 10; i++) { // a first trip asks for location: hand that back, it needs one tap
+            try { Thread.sleep(300); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return "Stopped."; }
+            for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+                CharSequence t = w.getTitle();
+                if (t != null && t.toString().matches("(?is).*(allow|zulassen|erlauben).*(location|standort).*"))
+                    return "Maps asks to use location: tap \"While using the app\" (or \"Bei Nutzung der App\"), then you are done.";
+            }
+        }
+        return "Navigation started";
+    }
+
     String openUrl(String url) {
         if (!url.matches("^[a-zA-Z][a-zA-Z0-9+.-]*:.*")) url = "https://" + url; // keep tel:, sms:, geo:, mailto:
         try {
@@ -705,7 +775,9 @@ public class PilotService extends AccessibilityService {
     private static boolean holdsMost(AccessibilityNodeInfo node, java.util.Set<String> said, int depth) {
         if (depth > 40) return false;
         CharSequence text = node.getText();
-        if (text != null && text.length() > 10) {
+        // Only text boxes: dictation lands there. A button or label that happens to share the words ("tap While using
+        // the app") is the user talking to Pilot about the screen.
+        if (text != null && text.length() > 10 && node.isEditable()) {
             java.util.Set<String> shown = words(text.toString());
             int hits = 0;
             for (String w : said) if (shown.contains(w)) hits++;

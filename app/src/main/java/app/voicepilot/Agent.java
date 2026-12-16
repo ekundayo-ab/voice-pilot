@@ -154,7 +154,7 @@ class Agent {
         try {
             if (replay(pilot)) return;
             boolean art = isDrawing(request); // pictures need a real artist; speed matters less there
-            annotating = !art && isAnnotating(request); sent = null;
+            annotating = !art && isAnnotating(request); sent = null; struggling = false;
             // Every task starts on the fastest model; it steps up only when the task proves hard (see below).
             // Marking up a picture needs the stronger eye from the start: it has to place shapes on what it sees.
             String model = art ? ARTIST_MODEL : annotating ? Mode.SMART.model : Mode.FAST.model;
@@ -226,7 +226,7 @@ class Agent {
                 }
                 if (next.isEmpty()) { remember(reply); sayFinalText(pilot, reply); return; }
                 if (sent != null) { note(request, sent); pilot.say(sent); return; } // confirmed by the app itself: no extra check
-                if (model.equals(Mode.FAST.model) && (!repeatable || step + 1 >= HARD_AFTER_STEPS)) {
+                if (model.equals(Mode.FAST.model) && (struggling || step + 1 >= HARD_AFTER_STEPS)) {
                     model = Mode.SMART.model; // something failed, or it's taking long: bring in the stronger model
                     params.model(model).fallbacksDefault().addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01);
                     Trace.log("stepping up to " + model);
@@ -375,6 +375,7 @@ class Agent {
     private final List<Map<String, Object>> recorded = new ArrayList<>();
     private String currentModel = Mode.FAST.model; // named in the system prompt, so "which model are you?" has an answer
     private boolean repeatable = true;
+    private boolean struggling;
 
     /** Runs one tool, waits for the app to settle, and records it for the cache. */
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -390,7 +391,10 @@ class Agent {
             return "Interrupted.";
         }
         String r = result.toLowerCase();
-        if (r.contains("fail") || r.contains("could not") || r.contains("not found") || r.contains("no element")) repeatable = false;
+        if (r.contains("fail") || r.contains("could not") || r.contains("not found") || r.contains("no element")) {
+            repeatable = false;
+            struggling = true; // a real failure: bring in the stronger model (looking or waiting is not one)
+        }
         Trace.log("  " + name + " + settle: " + (System.currentTimeMillis() - t) + " ms");
         return result;
     }
@@ -511,6 +515,16 @@ class Agent {
                 if (r.startsWith("Added")) sent = r.substring(0, r.indexOf(" (")) + "."; // confirmed by the calendar itself
                 return r;
             }
+            case "navigate": {
+                pilot.show("Directions to " + str(in, "place"));
+                String r = pilot.navigate(str(in, "place"), Boolean.TRUE.equals(in.get("nearest")), in.containsKey("mode") ? str(in, "mode") : "");
+                if (r.equals("Navigation started")) {
+                    boolean de = Language.current(ctx) == Language.GERMAN;
+                    sent = (de ? "Navigation zu " : "Navigating to ") + (Boolean.TRUE.equals(in.get("nearest")) ? (de ? "nächstgelegen: " : "the nearest ") : "")
+                            + str(in, "place") + ".";
+                }
+                return r;
+            }
             case "clear_drawing": pilot.clearDrawing(); return "Cleared.";
             case "look": return "Screenshot attached below.";
             case "say": pilot.show(str(in, "text")); return "Shown.";
@@ -592,6 +606,8 @@ class Agent {
             + "WhatsApp, maps, search) finish in one step. Only tap through screens when no shortcut fits.\n"
             + "- To text or WhatsApp someone, call message: it finds the contact, types the text, asks the user and sends. "
             + "Write the text as the user would, first person (\"I'm 10 minutes late\"), not about them.\n"
+            + "- Directions, \"take me to\", \"navigate to\": navigate (one step). To just show places on a map: "
+            + "open_url geo:0,0?q=<place>. Never tap around a map.\n"
             + "- Calendar: add_event (one step). Reminders at a time: set_alarm with a label; in N minutes: set_timer. "
             + "A bare hour means the next one coming (at 6 in the afternoon = 18:00).\n"
             + "- Prefer open_app and open_url over hunting for icons.\n"
@@ -630,6 +646,9 @@ class Agent {
         tool("press_key", "Press a system key.",
             Map.of("key", Map.of("type", "string", "enum", List.of("back", "home", "recents", "notifications", "enter"))), "key"),
         tool("open_app", "Open an installed app by its name.", Map.of("name", STR), "name"),
+        tool("navigate", "Start turn-by-turn directions in Google Maps in one step. nearest=true for the closest match "
+            + "(\"nearest pharmacy\", \"a supermarket\"); false for a named place or address. mode: drive (default), walk, bike.",
+            Map.of("place", STR, "nearest", BOOL, "mode", Map.of("type", "string", "enum", List.of("drive", "walk", "bike"))), "place"),
         tool("add_event", "Add an event to the phone's calendar in one step (no app). start: local time like 2026-12-17T15:00; "
             + "minutes: length (default 60); where: optional place.",
             Map.of("title", STR, "start", STR, "minutes", INT, "where", STR), "title", "start"),
