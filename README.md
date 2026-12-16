@@ -8,9 +8,9 @@ Say what you want. A glowing cursor moves across your screen and does it: taps, 
 
 [**Download the APK**](../../releases/latest) · Android 12+ · Free and open source · Powered by Claude
 
-<img src="docs/demo.gif" width="300" alt="Pilot opens Wikipedia, scrolls hands-free, stops on command, and draws a sports car">
+https://github.com/user-attachments/assets/5e7cc162-9204-47e9-bd84-32006459f7b8
 
-<sub>Real screen recording, nothing staged · <a href="docs/demo.mp4">MP4</a></sub>
+<sub>Real screen recording on a clean phone, no edits but the 8× part. What was said is shown as captions.</sub>
 
 </div>
 
