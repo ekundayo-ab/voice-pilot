@@ -48,6 +48,13 @@ adb_emu shell settings put secure accessibility_enabled 1
 adb_emu emu avd hostmicoff >/dev/null
 # Silent alarms, rings and notifications: a timer a test set must never ring on later (Pilot's voice still plays).
 for stream in 2 4 5; do adb_emu shell cmd audio set-volume "$stream" 0 >/dev/null; done
+# Android keeps the alarm volume at 1 or more, so the volume alone can't silence it: the Clock app may not play
+# sound at all. Tests set real alarms and timers; none of them may ever ring.
+for clock in com.google.android.deskclock com.android.deskclock; do
+	adb_emu shell pm path "$clock" >/dev/null 2>&1 || continue
+	for op in PLAY_AUDIO TAKE_AUDIO_FOCUS; do adb_emu shell cmd appops set "$clock" "$op" ignore; done
+	adb_emu shell cmd appops get "$clock" PLAY_AUDIO | grep -q ignore || { echo "✗ $clock could still ring" >&2; exit 1; }
+done
 # A tidy screen for recordings: 9:41, full battery and signal, no notification icons or pop-ups.
 adb_emu shell settings put global sysui_demo_allowed 1
 adb_emu shell settings put global heads_up_notifications_enabled 0
