@@ -87,7 +87,7 @@ public class PilotService extends AccessibilityService {
 
     // --- Seeing ---
 
-    private volatile long lastChange, lastScrolled;
+    private volatile long lastChange;
     private static final long PASS_THROUGH_MS = 80;
     private volatile Screen lastScreen;
 
@@ -374,18 +374,38 @@ public class PilotService extends AccessibilityService {
      * page is scrolled directly instead. Either way the content moves.
      */
     private boolean surelyScroll(boolean down, int x, int top, int bottom, int ms) {
-        long before = System.currentTimeMillis();
+        String before = layout();
         if (down) swipe(x, bottom, x, top, ms); else swipe(x, top, x, bottom, ms);
-        for (int i = 0; i < 8 && lastScrolled < before; i++) {
-            try { Thread.sleep(40); } catch (InterruptedException e) { return false; }
+        // Judge by what is on screen, not by scroll events: Chrome often sends none, and an ad carousel sends its own.
+        for (int i = 0; i < 6; i++) {
+            try { Thread.sleep(60); } catch (InterruptedException e) { return false; }
+            if (!layout().equals(before)) return true;
         }
-        if (lastScrolled >= before) return true;
         AccessibilityNodeInfo list = biggestScrollable(getRootInActiveWindow());
         boolean moved = list != null && list.performAction(down
                 ? AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD.getId()
                 : AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD.getId());
         Trace.log("swipe didn't scroll; direct scroll " + (moved ? "worked" : "found nothing"));
         return moved;
+    }
+
+    /** Where the first few texts on screen sit: changes when the page moves. */
+    private String layout() {
+        StringBuilder b = new StringBuilder();
+        layout(getRootInActiveWindow(), b, new int[] {0});
+        return b.toString();
+    }
+
+    private static void layout(AccessibilityNodeInfo n, StringBuilder b, int[] count) {
+        if (n == null || count[0] >= 30) return;
+        CharSequence t = n.getText() != null ? n.getText() : n.getContentDescription();
+        if (t != null && t.length() > 0 && n.isVisibleToUser()) {
+            Rect r = new Rect();
+            n.getBoundsInScreen(r);
+            b.append(r.top).append(':').append(t, 0, Math.min(t.length(), 20)).append('|');
+            count[0]++;
+        }
+        for (int i = 0; i < n.getChildCount(); i++) layout(n.getChild(i), b, count);
     }
 
     private static AccessibilityNodeInfo biggestScrollable(AccessibilityNodeInfo node) {
@@ -513,7 +533,6 @@ public class PilotService extends AccessibilityService {
         // Our own bubble and cursor change every step; they must not count as the app still moving.
         if (getPackageName().contentEquals(String.valueOf(event.getPackageName()))) return;
         lastChange = System.currentTimeMillis();
-        if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) lastScrolled = lastChange;
     }
     @Override public void onInterrupt() {}
 

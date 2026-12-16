@@ -239,11 +239,18 @@ class Agent {
         return blocks;
     }
 
+    private static String firstSentence(String text) {
+        String first = text.trim().split("(?<=[.!?])\\s+")[0];
+        if (first.length() <= 90) return first;
+        int cut = first.lastIndexOf(' ', 87);
+        return first.substring(0, cut > 40 ? cut : 87) + "…";
+    }
+
     private void sayFinalText(PilotService pilot, BetaMessage reply) {
         StringBuilder text = new StringBuilder();
         for (BetaContentBlock b : reply.content()) b.text().ifPresent(t -> text.append(t.text()));
         String answer = text.length() > 0 ? text.toString().trim() : "Done.";
-        pilot.say(answer);
+        pilot.say(acted && !isQuestion(request) ? firstSentence(answer) : answer); // a job's receipt: one line
         // Talk when talked to (a question, a chat); a job just gets done, with the bubble as the receipt.
         if (!acted || isQuestion(request)) Mouth.speak(ctx, answer);
     }
@@ -509,6 +516,8 @@ class Agent {
             + "you act with tools until it is done. If they just ask a question (about you, the screen, or anything), "
             + "answer it right away in one or two short sentences, with no tools unless the answer is on the screen. "
             + "Be fast: the user is watching and waiting.\n"
+            + "- When a task is done, end with one short sentence on the result (under 12 words), e.g. \"Playing it now.\" "
+            + "Never recount the steps you took, pop-ups you closed or what you checked: the user watched it happen.\n"
             + "- Narrate like a person working: before each set of tool calls write one short sentence (under 10 words) "
             + "on what you are doing now, e.g. \"Opening WhatsApp to find Anna.\" It appears live next to your cursor.\n"
             + "- The request comes from speech-to-text and is often wrong: misheard words, wrong names, words that only "
