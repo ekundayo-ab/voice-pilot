@@ -269,6 +269,9 @@ public class MainActivity extends Activity {
         key.setHint(Agent.apiKey(this).isEmpty() ? "Paste your Claude API key" : "Paste a new key to replace");
         key.setSingleLine(true);
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        key.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); // the password type switches to monospace
+        key.setTextColor(dark ? 0xFFF2F4FF : 0xFF10132A);                 // the dialog follows the theme; the defaults didn't
+        key.setHintTextColor(dark ? 0xFF8A93B5 : 0xFF6B7290);
         LinearLayout holder = new LinearLayout(this);
         holder.setPadding(dp(22), dp(8), dp(22), 0);
         holder.addView(key, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
