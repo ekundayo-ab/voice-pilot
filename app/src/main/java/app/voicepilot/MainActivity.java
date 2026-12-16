@@ -149,7 +149,10 @@ public class MainActivity extends Activity {
         getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : light, light);
     }
 
-    @Override protected void onResume() { super.onResume(); if (TestDoor.startRequested && !ListenService.running) { TestDoor.startRequested = false; onPower(); } main.post(tick); }
+    @Override protected void onResume() { super.onResume(); startIfRequested(); main.post(tick); }
+    // Already on screen: the test door's start arrives here instead of onResume.
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); startIfRequested(); }
+    private void startIfRequested() { if (TestDoor.startRequested && !ListenService.running) { TestDoor.startRequested = false; onPower(); } }
     @Override protected void onPause() { main.removeCallbacks(tick); super.onPause(); }
 
     // --- State ---

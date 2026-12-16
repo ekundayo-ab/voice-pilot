@@ -84,6 +84,31 @@ final class Mouth {
     private static volatile String said = "";
     private static volatile long lastSpokeAt;       // everything said in this stretch of talking, to spot its echo
 
+    private static volatile java.io.File recordDir; // test mode: each reply also saved as a WAV (TestDoor)
+    private static TextToSpeech recorder;
+
+    static void recordTo(java.io.File dir) {
+        recordDir = dir;
+        if (dir != null) dir.mkdirs();
+    }
+
+    /** A copy of the reply as a file, by its own engine so the live voice's callbacks stay untouched. */
+    private static void record(Context ctx, String text) {
+        java.io.File dir = recordDir;
+        if (dir == null) return;
+        java.io.File out = new java.io.File(dir, System.currentTimeMillis() + ".wav");
+        if (recorder == null) {
+            android.speech.tts.Voice v = tts.getVoice();
+            recorder = new TextToSpeech(ctx.getApplicationContext(), st -> {
+                if (st != TextToSpeech.SUCCESS) return;
+                if (v != null) recorder.setVoice(v);
+                recorder.synthesizeToFile(text, null, out, "rec");
+            }, tts.getDefaultEngine());
+        } else {
+            recorder.synthesizeToFile(text, null, out, "rec");
+        }
+    }
+
     static void speak(Context ctx, String text) {
         if (tts == null || !Agent.speakReplies(ctx) || text == null || text.isBlank()) return;
         text = brief(text);
@@ -97,6 +122,7 @@ final class Mouth {
         talkingUntil = start + 1500 + text.length() * 90L; // generous for ~11 chars a second
         pending.incrementAndGet();
         talking = true; // set now, not on onStart: the mic must not catch the first syllable
+        record(ctx, text);
         if (tts.speak(text, TextToSpeech.QUEUE_ADD, null, "reply") != TextToSpeech.SUCCESS) {
             pending.decrementAndGet();
             talking = false; // the engine isn't ready or refused: stay listening

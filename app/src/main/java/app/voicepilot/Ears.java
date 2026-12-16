@@ -62,6 +62,14 @@ class Ears {
         transcriber.shutdownNow();
     }
 
+    /** Test audio from the computer (TestDoor "hear-audio"): played into the loop in place of the mic, window by window. */
+    private static final java.util.concurrent.ConcurrentLinkedQueue<short[]> injected = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    static void inject(short[] pcm16k) {
+        for (int i = 0; i < pcm16k.length; i += WINDOW)
+            injected.add(java.util.Arrays.copyOfRange(pcm16k, i, Math.min(i + WINDOW, pcm16k.length)));
+    }
+
     @SuppressLint("MissingPermission") // granted before the service starts
     private void loop() {
         Vad vad = new Vad(null, vadConfig());
@@ -86,7 +94,9 @@ class Ears {
         mic.startRecording();
         try {
             while (running) {
-                int n = mic.read(pcm, 0, WINDOW);
+                int n = mic.read(pcm, 0, WINDOW); // keeps real time, also while test audio plays
+                short[] test = injected.poll();
+                if (test != null) { java.util.Arrays.fill(pcm, (short) 0); System.arraycopy(test, 0, pcm, 0, test.length); n = WINDOW; }
                 if (n <= 0) continue;
                 for (int i = 0; i < n; i++) samples[i] = pcm[i] / 32768f;
                 float[] chunk = java.util.Arrays.copyOf(samples, n);
