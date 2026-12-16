@@ -80,7 +80,10 @@ public class MainActivity extends Activity {
         head.setPadding(dp(4), dp(6), dp(4), dp(14));
         TextView name = text("Pilot", 28, c.text, true);
         name.setLetterSpacing(-0.02f);
-        head.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        head.addView(name);
+        TextView version = text("v" + versionName(), 13, c.muted, false);
+        version.setPadding(dp(8), dp(10), 0, 0);
+        head.addView(version, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         statusPill = text("", 13, c.muted, false);
         statusPill.setPadding(dp(12), dp(6), dp(12), dp(6));
         statusPill.setBackground(box(c.surface, c.edge, 20));
@@ -204,6 +207,11 @@ public class MainActivity extends Activity {
             b.append(cut > 0 ? line.substring(cut + 2) : line).append("\n");
         }
         if (!b.toString().equals(feed.getText().toString())) feed.setText(b);
+    }
+
+    private String versionName() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (PackageManager.NameNotFoundException e) { return "?"; }
     }
 
     // --- Actions ---
