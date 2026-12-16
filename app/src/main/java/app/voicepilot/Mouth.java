@@ -80,8 +80,13 @@ final class Mouth {
     private static volatile boolean yielding;
     private static volatile long yieldedAt;
 
+    private static final int MAX_SPOKEN_WORDS = 25; // a person answers in a sentence or two, then lets you talk
+    private static volatile String said = "";       // everything said in this stretch of talking, to spot its echo
+
     static void speak(Context ctx, String text) {
         if (tts == null || !Agent.speakReplies(ctx) || text == null || text.isBlank()) return;
+        text = brief(text);
+        said = talking ? said + " " + text : text;
         speaking = text;
         wordStart = 0;
         leftOver = null;
@@ -152,7 +157,7 @@ final class Mouth {
      */
     static void heardWhileTalking(String partial) {
         if (!talking || yielding) return;
-        java.util.Set<String> mine = new java.util.HashSet<>(java.util.Arrays.asList(speaking.toLowerCase(Locale.ROOT).split("[^\\p{L}']+")));
+        java.util.Set<String> mine = new java.util.HashSet<>(java.util.Arrays.asList(said.toLowerCase(Locale.ROOT).split("[^\\p{L}']+")));
         int foreign = 0;
         for (String w : partial.toLowerCase(Locale.ROOT).split("[^\\p{L}']+")) if (w.length() > 1 && !mine.contains(w)) foreign++;
         if (foreign < 3) return; // 3, not 2: a misheard echo of my own voice can produce a stray word or two
@@ -161,6 +166,35 @@ final class Mouth {
         talking = false;
         quietSince = 0;
         main.postDelayed(Mouth::pauseAfterWord, FINISH_WORD_MS);
+    }
+
+    /** Whole sentences up to about 25 words; the full text still shows in the bubble. */
+    static String brief(String text) {
+        String[] sentences = text.trim().split("(?<=[.!?])\\s+");
+        StringBuilder out = new StringBuilder();
+        for (String s : sentences) {
+            if (out.length() > 0 && (out + " " + s).split("\\s+").length > MAX_SPOKEN_WORDS) break;
+            out.append(out.length() > 0 ? " " : "").append(s);
+        }
+        return out.toString();
+    }
+
+    /** Pilot's own phrases coming back through the mic: an echo repeats its word pairs, you say new ones. */
+    static boolean isEcho(String heard) {
+        java.util.List<String> mine = words(said), h = words(heard);
+        if (h.isEmpty()) return true;
+        if (h.size() == 1) return mine.contains(h.get(0));
+        java.util.Set<String> pairs = new java.util.HashSet<>();
+        for (int i = 1; i < mine.size(); i++) pairs.add(mine.get(i - 1) + " " + mine.get(i));
+        int hits = 0;
+        for (int i = 1; i < h.size(); i++) if (pairs.contains(h.get(i - 1) + " " + h.get(i))) hits++;
+        return hits >= (h.size() - 1) * 0.5;
+    }
+
+    private static java.util.List<String> words(String s) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String w : s.toLowerCase(Locale.ROOT).split("[^\\p{L}']+")) if (!w.isEmpty()) out.add(w);
+        return out;
     }
 
     /** True while Pilot is speaking or its voice may still be in the room. */

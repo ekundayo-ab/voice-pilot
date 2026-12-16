@@ -78,7 +78,6 @@ public class ListenService extends Service implements Ears.Listener {
         if (Mouth.busy()) return; // that's Pilot's own voice (unless it gets interrupted: see Mouth.listen)
         if (!speaking) { PilotService p = PilotService.instance; if (p != null) p.setLevel(0); }
         if (!Agent.isRunning()) pilot(p -> p.setState(speaking ? Overlay.State.LISTENING : Overlay.State.IDLE));
-        if (OtherMic.busy()) return; // talking to another app: show nothing
         if (speaking) Agent.warmUp(this); // open the connection to Claude while you are still talking
         // Instant proof it hears you. Skipped while media plays, or every lyric would flash it.
         if (mediaPlaying()) return;
@@ -99,7 +98,6 @@ public class ListenService extends Service implements Ears.Listener {
     @Override
     public void onPartial(String text) {
         if (Mouth.busy()) { Mouth.heardWhileTalking(text); return; }
-        if (OtherMic.busy()) return;
         if (!mediaPlaying()) pilot(p -> p.show("“" + text + "…”"));
     }
 
@@ -109,8 +107,16 @@ public class ListenService extends Service implements Ears.Listener {
 
     @Override
     public void onSentence(String text) {
-        if (Mouth.busy()) { Trace.log("ignored own voice: " + text); return; }
-        if (OtherMic.busy()) { Trace.log("you were talking to another app: " + text); return; }
+        // "Stop" / "shut up" always get through, whatever Pilot is doing.
+        if (Attention.urgent(text)) { attention.hear(text); return; }
+        if (Mouth.busy()) {
+            // Echo of Pilot's own words: drop it. Anything else is you talking over it: stop and listen.
+            if (Mouth.isEcho(text)) { Trace.log("ignored own voice: " + text); return; }
+            Mouth.hush();
+            Trace.log("you spoke while I talked: listening to you");
+        }
+        // Another app using the mic is only logged for now: on some phones Pilot's own recogniser looks like one.
+        if (OtherMic.busy()) Trace.log("another app had the mic (not ignoring): " + text);
         if (Mouth.resumeIfJustListening(this, text)) return; // "mm-hm": it carries on
         if (!mediaPlaying() || Agent.isWaitingForAnswer()) pilot(p -> p.say("“" + text + "”", HEARD_MS));
         attention.hear(text);

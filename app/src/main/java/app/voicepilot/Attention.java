@@ -45,6 +45,11 @@ class Attention {
     private static final long BACK_OFF_MS = 3 * 60_000;
     private volatile long nameOnlyUntil;
 
+    /** Must be obeyed at once, even mid-speech: stop, or back off. */
+    static boolean urgent(String sentence) {
+        return STOP.matcher(sentence.trim().replaceAll("[.!?,]+$", "")).matches() || BACK_OFF.matcher(sentence).find();
+    }
+
     void hear(String sentence) {
         if (STOP.matcher(sentence.trim().replaceAll("[.!?,]+$", "")).matches()) { stopEverything(); return; }
         if (BACK_OFF.matcher(sentence).find()) {
