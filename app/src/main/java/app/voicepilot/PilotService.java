@@ -661,6 +661,67 @@ public class PilotService extends AccessibilityService {
         return "Scrolling " + (down ? "down" : "up") + ". Say stop.";
     }
 
+    /**
+     * Reads a feed: scrolls by itself a page at a time, sends each page's new posts to pick (Claude), and says what it
+     * picks aloud, until "stop" or the end. Runs as the auto-scroll, so everything that stops scrolling stops this.
+     */
+    String startReading(java.util.function.Function<java.util.List<String>, java.util.List<String>> pick) {
+        stopAutoScroll();
+        android.graphics.Rect s = getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics().getBounds();
+        int x = s.width() / 2, top = s.height() * 25 / 100, bottom = s.height() * 80 / 100;
+        for (int wait = 0; wait < 8 && postsOnScreen().size() < 3; wait++) { // the feed is still loading
+            try { Thread.sleep(500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return "Stopped."; }
+        }
+        // A cookie banner, an "open in the app" sheet or a sign-in nag blocks the feed: hand it back to be cleared first.
+        if (!surelyScroll(true, x, top, bottom, 600) || !surelyScroll(false, x, top, bottom, 600))
+            return "The feed won't scroll: something is in the way (a cookie banner, a pop-up, an \"open in app\" or sign-in "
+                + "sheet). Close it (for cookies: reject optional ones), then call read_feed again.";
+        Thread t = new Thread(() -> {
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            int stuck = 0;
+            for (int page = 0; page < 60 && autoScroll == Thread.currentThread(); page++) {
+                java.util.List<String> fresh = new java.util.ArrayList<>();
+                for (String p : postsOnScreen()) if (seen.add(p)) fresh.add(p);
+                Trace.log("feed page " + (page + 1) + ": " + fresh.size() + " new posts");
+                if (!fresh.isEmpty()) {
+                    try {
+                        for (String line : pick.apply(fresh)) {
+                            if (autoScroll != Thread.currentThread()) return;
+                            show(line);
+                            Trace.log("feed says: " + line);
+                            Mouth.speak(this, line);
+                            Thread.sleep(400);
+                            while (Mouth.busy() && autoScroll == Thread.currentThread()) Thread.sleep(150); // read it out before moving on
+                        }
+                    } catch (InterruptedException e) { return; }
+                    catch (Exception e) { Trace.log("feed: " + e.getMessage()); }
+                }
+                if (autoScroll != Thread.currentThread()) return;
+                stuck = surelyScroll(true, x, top, bottom, 600) ? 0 : stuck + 1;
+                if (stuck >= 2) break;
+                try { Thread.sleep(700); } catch (InterruptedException e) { return; }
+            }
+            if (autoScroll == Thread.currentThread()) { autoScroll = null; say("That's the end of the feed.", 2000); }
+        }, "feed-reader");
+        autoScroll = t;
+        t.start();
+        return "Reading.";
+    }
+
+    /** The readable posts on screen: every text of 30+ characters in the app's window (not Pilot's own bubble). */
+    private java.util.List<String> postsOnScreen() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        collectText(getRootInActiveWindow(), out, 0);
+        return out;
+    }
+
+    private static void collectText(AccessibilityNodeInfo n, java.util.List<String> out, int depth) {
+        if (n == null || depth > 60 || !n.isVisibleToUser()) return;
+        CharSequence t = n.getText() != null ? n.getText() : n.getContentDescription();
+        if (t != null && t.length() >= 30 && out.size() < 40) out.add(t.toString().trim());
+        for (int i = 0; i < n.getChildCount(); i++) collectText(n.getChild(i), out, depth + 1);
+    }
+
     void stopAutoScroll() { Thread t = autoScroll; autoScroll = null; if (t != null) t.interrupt(); }
 
     boolean isAutoScrolling() { return autoScroll != null; }

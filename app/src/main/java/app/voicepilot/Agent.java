@@ -138,6 +138,16 @@ class Agent {
         }).start();
     }
 
+    /** One short call to the fast model, no tools: for judging a batch of text (the feed reader). */
+    static String quick(Context ctx, String system, String user) {
+        BetaMessage m = client(apiKey(ctx)).beta().messages().create(MessageCreateParams.builder()
+                .model(Mode.FAST.model).maxTokens(600L).system(system).addUserMessage(user)
+                .outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.LOW).build()).build());
+        StringBuilder text = new StringBuilder();
+        for (BetaContentBlock b : m.content()) b.text().ifPresent(t -> text.append(t.text()));
+        return text.toString().trim();
+    }
+
     static synchronized AnthropicClient client(String key) {
         if (client == null || !clientKey.equals(key)) {
             client = AnthropicOkHttpClient.builder().apiKey(key).build();
@@ -525,6 +535,23 @@ class Agent {
                 }
                 return r;
             }
+            case "read_feed": {
+                String topic = str(in, "topic");
+                boolean de = Language.current(ctx) == Language.GERMAN;
+                String lang = Language.current(ctx).label;
+                String started = pilot.startReading(batch -> {
+                    String picked = quick(ctx, "You listen to a social feed for the user and pick out posts about: " + topic + ". "
+                            + "For each post below that is really about it, write one short spoken sentence (under 25 words) saying "
+                            + "what it says, like a friend reading it out. Start with the post itself (no intro like \"Posts about\"). One per line, no numbers, in " + lang + ". "
+                            + "If none is about it, reply exactly NONE.", String.join("\n---\n", batch));
+                    List<String> out = new ArrayList<>();
+                    for (String line : picked.split("\n")) if (!line.isBlank() && !line.trim().equalsIgnoreCase("NONE")) out.add(line.trim());
+                    return out;
+                });
+                if (!started.equals("Reading.")) return started; // something in the way: the model clears it and calls again
+                sent = de ? "Ich lese mit und sage dir alles über " + topic + ". Sag stopp." : "Reading along for anything about " + topic + ". Say stop.";
+                return sent;
+            }
             case "clear_drawing": pilot.clearDrawing(); return "Cleared.";
             case "look": return "Screenshot attached below.";
             case "say": pilot.show(str(in, "text")); return "Shown.";
@@ -606,6 +633,8 @@ class Agent {
             + "WhatsApp, maps, search) finish in one step. Only tap through screens when no shortcut fits.\n"
             + "- To text or WhatsApp someone, call message: it finds the contact, types the text, asks the user and sends. "
             + "Write the text as the user would, first person (\"I'm 10 minutes late\"), not about them.\n"
+            + "- \"Keep scrolling and tell me about X\", \"read me anything about X\": open the feed (open_app or open_url), "
+            + "then read_feed with the topic. Do not search; the feed itself is wanted.\n"
             + "- Directions, \"take me to\", \"navigate to\": navigate (one step). To just show places on a map: "
             + "open_url geo:0,0?q=<place>. Never tap around a map.\n"
             + "- Calendar: add_event (one step). Reminders at a time: set_alarm with a label; in N minutes: set_timer. "
@@ -649,6 +678,9 @@ class Agent {
         tool("navigate", "Start turn-by-turn directions in Google Maps in one step. nearest=true for the closest match "
             + "(\"nearest pharmacy\", \"a supermarket\"); false for a named place or address. mode: drive (default), walk, bike.",
             Map.of("place", STR, "nearest", BOOL, "mode", Map.of("type", "string", "enum", List.of("drive", "walk", "bike"))), "place"),
+        tool("read_feed", "Keep scrolling the feed that is on screen (X, Reddit, news, LinkedIn…) and read aloud every post about "
+            + "topic, until the user says stop. Open the feed first; then call this once and finish.",
+            Map.of("topic", STR), "topic"),
         tool("add_event", "Add an event to the phone's calendar in one step (no app). start: local time like 2026-12-17T15:00; "
             + "minutes: length (default 60); where: optional place.",
             Map.of("title", STR, "start", STR, "minutes", INT, "where", STR), "title", "start"),
