@@ -84,6 +84,7 @@ door -a hear --es text "'open gallery'" # as if you said it
 adb logcat -s VoicePilot                # what it heard, decided and did, with timings
 ```
 
+
 | File | Does |
 |---|---|
 | `Ears`, `GoogleSpeech` | Microphone, voice detection, speech-to-text |
