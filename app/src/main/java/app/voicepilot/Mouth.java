@@ -109,6 +109,7 @@ final class Mouth {
     private static volatile java.io.File recordDir; // test mode: each reply also saved as a WAV (TestDoor)
     private static TextToSpeech recorder;              // its own engine, so the live voice's callbacks stay untouched
     private static volatile boolean recorderReady;
+    private static volatile String lastRecorded;
 
     static void recordTo(Context ctx, java.io.File dir) {
         recordDir = dir;
@@ -132,6 +133,8 @@ final class Mouth {
         java.io.File dir = recordDir;
         if (dir == null) return;
         if (!recorderReady) { Trace.log("test: reply recorder not ready"); return; }
+        if (text.equals(lastRecorded)) return; // the same line again (the online voice retrying it)
+        lastRecorded = text;
         String at = String.valueOf(System.currentTimeMillis());
         if (recorder.synthesizeToFile(text, null, new java.io.File(dir, at + ".wav"), at) != TextToSpeech.SUCCESS)
             Trace.log("test: reply not recorded");
