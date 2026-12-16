@@ -154,7 +154,7 @@ class Agent {
         try {
             if (replay(pilot)) return;
             boolean art = isDrawing(request); // pictures need a real artist; speed matters less there
-            annotating = !art && isAnnotating(request);
+            annotating = !art && isAnnotating(request); sent = null;
             // Every task starts on the fastest model; it steps up only when the task proves hard (see below).
             // Marking up a picture needs the stronger eye from the start: it has to place shapes on what it sees.
             String model = art ? ARTIST_MODEL : annotating ? Mode.SMART.model : Mode.FAST.model;
@@ -224,6 +224,7 @@ class Agent {
                             .toolUseId(use.id()).content(result).build()));
                 }
                 if (next.isEmpty()) { remember(reply); sayFinalText(pilot, reply); return; }
+                if (sent != null) { note(request, sent); pilot.say(sent); return; } // confirmed by the app itself: no extra check
                 if (model.equals(Mode.FAST.model) && (!repeatable || step + 1 >= HARD_AFTER_STEPS)) {
                     model = Mode.SMART.model; // something failed, or it's taking long: bring in the stronger model
                     params.model(model).fallbacksDefault().addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01);
@@ -395,6 +396,7 @@ class Agent {
     private static final java.util.Set<String> NOT_ACTIONS = java.util.Set.of("look", "say", "ask_user", "wait");
     private boolean acted; // did this request change anything on the phone? Then it was a job, not a chat.
     private boolean annotating, drew;
+    private String sent; // a message went out: the task is done, nothing left to check
 
     private static boolean isQuestion(String request) {
         String r = request.trim().toLowerCase();
@@ -483,6 +485,22 @@ class Agent {
             case "flashlight": return pilot.flashlight(Boolean.TRUE.equals(in.get("on")));
             case "open_app": pilot.show("Opening " + str(in, "name")); return pilot.openApp(str(in, "name"));
             case "open_url": pilot.show("Opening " + str(in, "url")); return pilot.openUrl(str(in, "url"));
+            case "message": {
+                pilot.show("Messaging " + str(in, "to"));
+                String r = pilot.message(str(in, "to"), str(in, "text"), in.containsKey("app") ? str(in, "app") : "sms");
+                if (!r.startsWith("Opened")) return r;
+                pilot.waitForScreenToSettle();
+                // Ask once and send ourselves: no model round trip between the user's "yes" and the message going out.
+                boolean de = Language.current(ctx) == Language.GERMAN;
+                String heard = askUser(pilot, de ? "An " + str(in, "to") + " senden?" : "Send it to " + str(in, "to") + "?");
+                String said = heard.toLowerCase();
+                if (said.matches("the user said: \\W*(yes|yeah|yep|yup|sure|ok|okay|send|send it|go|go ahead|do it|please|ja|jo|klar|senden|mach)\\b.*"))
+                    if (pilot.tapSend()) { sent = (de ? "An " + str(in, "to") + " gesendet." : "Sent to " + str(in, "to") + "."); return sent; }
+                    else return r + " The Send button was not found: tap it.";
+                if (said.matches("the user said: \\W*(no|nope|don't|do not|stop|cancel|wait|nein|nicht|stopp)\\b.*"))
+                    return "Not sent: the user said no. The chat stays open with the text typed.";
+                return r + " Asked \"Send it?\"; " + heard + " Do what they want (e.g. change the text with type_text replace=true), then ask again.";
+            }
             case "draw": pilot.show("Drawing"); { String r = draw(pilot, in); if (!r.startsWith("Drawing failed")) drew = true; return r; }
             case "clear_drawing": pilot.clearDrawing(); return "Cleared.";
             case "look": return "Screenshot attached below.";
@@ -523,6 +541,7 @@ class Agent {
         waitingForAnswer = true;
         pilot.setState(Overlay.State.LISTENING);
         pilot.show(question);
+        if (Trace.toLogcat) android.util.Log.i("VoicePilot", "asking: " + question);
         Mouth.speak(ctx, question);
         String reply = answers.poll(25, TimeUnit.SECONDS); // not longer: meanwhile every sentence counts as the answer
         waitingForAnswer = false;
@@ -562,6 +581,8 @@ class Agent {
             + "Call look when you need to see pixels (images, games, maps, unclear layouts).\n"
             + "- Shortcuts first: brightness, media, volume, set_alarm, set_timer, flashlight and open_url links (calls, messages, "
             + "WhatsApp, maps, search) finish in one step. Only tap through screens when no shortcut fits.\n"
+            + "- To text or WhatsApp someone, call message: it finds the contact, types the text, asks the user and sends. "
+            + "Write the text as the user would, first person (\"I'm 10 minutes late\"), not about them.\n"
             + "- Prefer open_app and open_url over hunting for icons.\n"
             + "- The phone's language may differ from the user's: apps and buttons may be named in German (Gallery = Galerie, "
             + "Settings = Einstellungen, Camera = Kamera, Clock = Uhr, Files = Eigene Dateien). Match by meaning, not spelling.\n"
@@ -598,6 +619,9 @@ class Agent {
         tool("press_key", "Press a system key.",
             Map.of("key", Map.of("type", "string", "enum", List.of("back", "home", "recents", "notifications", "enter"))), "key"),
         tool("open_app", "Open an installed app by its name.", Map.of("name", STR), "name"),
+        tool("message", "Open the chat with a contact (their name as spoken, or a number) with the text already typed in. "
+            + "Then it asks the user \"Send it?\" itself and sends on yes. app: sms (default) or whatsapp.",
+            Map.of("to", STR, "text", STR, "app", Map.of("type", "string", "enum", List.of("sms", "whatsapp"))), "to", "text"),
         tool("open_url", "Open a link. Besides web pages: tel:<number> (dialer), sms:<number>?body=<text>, "
             + "mailto:<address>?subject=..&body=.., geo:0,0?q=<place> (maps), google.navigation:q=<place> (start navigation), "
             + "https://wa.me/<number with country code>?text=<text> (WhatsApp chat with the message typed in), "

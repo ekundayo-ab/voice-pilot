@@ -152,7 +152,13 @@ public class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); startIfRequested(); main.post(tick); }
     // Already on screen: the test door's start arrives here instead of onResume.
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); startIfRequested(); }
-    private void startIfRequested() { if (TestDoor.startRequested && !ListenService.running) { TestDoor.startRequested = false; onPower(); } }
+    private void startIfRequested() {
+        if (TestDoor.startRequested && !ListenService.running) { TestDoor.startRequested = false; onPower(); }
+        if (PilotService.contactsWanted && checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            PilotService.contactsWanted = false; // Pilot asked to message someone by name: one system prompt, then back to work
+            requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 2);
+        }
+    }
     @Override protected void onPause() { main.removeCallbacks(tick); super.onPause(); }
 
     // --- State ---
@@ -242,7 +248,9 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) onPower();
+        // Only the microphone request starts Pilot; contacts (code 2) is asked mid-task and must not toggle it.
+        if (code == 1 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) onPower();
+        if (code == 2) moveTaskToBack(true); // back to where the user was; Pilot carries on with the message
     }
 
     private void nextLanguage() {

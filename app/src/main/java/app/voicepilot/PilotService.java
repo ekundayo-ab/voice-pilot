@@ -334,6 +334,96 @@ public class PilotService extends AccessibilityService {
         return row[b.length()];
     }
 
+    static volatile boolean contactsWanted;
+
+    /** Opens the chat with a contact (by name, misheard names allowed, or a number), the text already typed. Sends nothing. */
+    String message(String to, String text, String app) {
+        String number = to.replaceAll("[^0-9+]", "");
+        String name = to;
+        if (number.replace("+", "").length() < 5) {
+            if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                contactsWanted = true;
+                startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                show("Allow contacts so I can find " + to);
+                // One-time: wait for the user's tap on Allow, then carry on by ourselves (no "go on" needed).
+                for (int i = 0; i < 60 && checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED; i++) {
+                    try { Thread.sleep(500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return "Stopped."; }
+                }
+                if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED)
+                    return "The user did not allow contacts access. Find " + to + " in the messaging app by hand instead.";
+            }
+            String[] hit = findContact(to);
+            if (hit == null) return "No contact matches \"" + to + "\". Ask the user for the name as saved, or the number.";
+            name = hit[0];
+            number = hit[1].replaceAll("[^0-9+]", "");
+        }
+        Intent open;
+        boolean wa = app != null && app.toLowerCase().contains("whats");
+        if (wa) {
+            String pkg = installed("com.whatsapp") ? "com.whatsapp" : installed("com.whatsapp.w4b") ? "com.whatsapp.w4b" : null;
+            if (pkg == null) return "WhatsApp is not installed.";
+            open = new Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=" + number.replace("+", "")
+                + "&text=" + Uri.encode(text))).setPackage(pkg);
+        } else {
+            open = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).putExtra("sms_body", text);
+        }
+        try {
+            startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception e) {
+            return "Could not open the chat: " + e.getMessage();
+        }
+        return "Opened the " + (wa ? "WhatsApp" : "SMS") + " chat with " + name + " (" + number + "), the text typed in.";
+    }
+
+    /** Taps the chat's Send button (SMS, WhatsApp, most messengers; English or German): by label or view id. */
+    boolean tapSend() {
+        AccessibilityNodeInfo send = findSend(getRootInActiveWindow());
+        // The label often sits on an inner part: tap the nearest tappable parent.
+        for (int up = 0; send != null && !send.isClickable() && up < 4; up++) send = send.getParent();
+        return send != null && send.isEnabled() && send.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+    }
+
+    private static final java.util.regex.Pattern SEND_LABEL =
+        java.util.regex.Pattern.compile("(?i)\\s*(send|senden|sms senden|send sms|send message|nachricht senden)\\b.*");
+
+    private static AccessibilityNodeInfo findSend(AccessibilityNodeInfo n) {
+        if (n == null) return null;
+        CharSequence d = n.getContentDescription() != null ? n.getContentDescription() : n.getText();
+        String id = n.getViewIdResourceName();
+        if ((d != null && SEND_LABEL.matcher(d).matches())
+                || (id != null && id.matches("(?i).*(:id/send|draft:send|send_button|sendbutton)\\b.*"))) return n;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo hit = findSend(n.getChild(i));
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    private boolean installed(String pkg) {
+        try { getPackageManager().getPackageInfo(pkg, 0); return true; } catch (PackageManager.NameNotFoundException e) { return false; }
+    }
+
+    /** Best match for a spoken name among the phone's contacts: exact, then starts with, then contains, then sounds close. */
+    private String[] findContact(String spoken) {
+        String want = spoken.trim().toLowerCase();
+        String[] exact = null, starts = null, part = null, close = null;
+        try (android.database.Cursor c = getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER}, null, null, null)) {
+            while (c != null && c.moveToNext()) {
+                String n = c.getString(0), num = c.getString(1);
+                if (n == null || num == null) continue;
+                String l = n.toLowerCase();
+                String[] hit = {n, num};
+                if (l.equals(want)) { exact = hit; break; }
+                if (starts == null && (l.startsWith(want + " ") || l.split(" ")[0].equals(want))) starts = hit;
+                else if (part == null && l.contains(want)) part = hit;
+                else if (close == null && want.length() >= 3 && editDistance(l.split(" ")[0], want) <= Math.max(1, want.length() / 4)) close = hit;
+            }
+        }
+        return exact != null ? exact : starts != null ? starts : part != null ? part : close;
+    }
+
     String openUrl(String url) {
         if (!url.matches("^[a-zA-Z][a-zA-Z0-9+.-]*:.*")) url = "https://" + url; // keep tel:, sms:, geo:, mailto:
         try {
