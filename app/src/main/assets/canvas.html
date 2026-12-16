@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<!-- Voice Pilot's drawing layer. Claude's SVG arrives piece by piece while Claude is still writing it (stream),
+     then once complete (finish). Every shape is traced in order (outline, then the fill fades in), with the
+     cursor following the pen through the Pilot bridge. Transparent and untouchable; no network. -->
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;background:transparent;overflow:hidden}#stage{position:fixed;inset:0;width:100vw;height:100vh}</style>
+</head><body><svg id="stage" xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+const stage = document.getElementById('stage');
+const SHAPES = 'path,circle,ellipse,rect,line,polyline,polygon';
+const PX_PER_MS = 1.6, MIN_MS = 80, MAX_MS = 1200, FADE_MS = 250;
+
+// The picture being drawn now: its group, and when each of its shapes starts and ends tracing.
+let cur = null;
+
+function view(w, h) {
+  stage.setAttribute('viewBox', `0 0 ${w} ${h}`); // Claude draws in screenshot pixels, stretched to the screen
+  stage.setAttribute('preserveAspectRatio', 'none');
+}
+
+function begin(w, h) {
+  view(w, h);
+  const g = document.createElementNS(NS, 'g');
+  stage.appendChild(g);
+  cur = { g, timeline: [], els: [], lastEnd: 0, finished: false };
+  requestAnimationFrame(tick);
+}
+
+/** Part of the SVG so far: complete elements are drawn, the unfinished tail waits for the next call. */
+function stream(partial, w, h) {
+  if (!cur) begin(w, h);
+  const cut = partial.slice(0, partial.lastIndexOf('>') + 1);
+  if (cut) render(closeOpenTags(cut));
+}
+
+/** The whole SVG: draw what is left, then report back. */
+function finish(full, w, h) {
+  if (!cur) begin(w, h);
+  const err = render(full);
+  if (err) { cur.g.remove(); cur = null; Pilot.done(err); return; }
+  cur.finished = true;
+}
+
+function closeOpenTags(m) {
+  const open = [], re = /<(\/?)([a-zA-Z][\w:.-]*)[^>]*?(\/?)>/g;
+  let t;
+  while ((t = re.exec(m))) { if (t[1]) open.pop(); else if (!t[3]) open.push(t[2]); }
+  return m + open.reverse().map(n => `</${n}>`).join('');
+}
+
+function render(markup) {
+  const src = new DOMParser().parseFromString(markup, 'image/svg+xml').documentElement;
+  if (src.querySelector('parsererror') || src.nodeName !== 'svg') return 'The SVG did not parse: ' + src.textContent.slice(0, 200);
+  src.querySelectorAll('script,foreignObject').forEach(n => n.remove());
+  cur.g.replaceChildren(...Array.from(src.childNodes).map(n => document.importNode(n, true)));
+
+  const now = performance.now();
+  cur.els = Array.from(cur.g.querySelectorAll(SHAPES))
+    .filter(s => s.getTotalLength && s.closest('defs') === null)
+    .map((s, i) => {
+      const cs = getComputedStyle(s), len = s.getTotalLength() || 0;
+      if (!cur.timeline[i]) { // a new shape: queue it after the ones before it
+        const start = Math.max(now, cur.lastEnd);
+        const end = start + Math.min(MAX_MS, Math.max(MIN_MS, len / PX_PER_MS));
+        cur.timeline[i] = { start, end };
+        cur.lastEnd = end;
+      }
+      const hasStroke = cs.stroke !== 'none' && parseFloat(cs.strokeWidth) > 0;
+      return { s, len, hasStroke, fill: cs.fill, fillOpacity: parseFloat(cs.fillOpacity), ...cur.timeline[i] };
+    });
+  cur.els.forEach(e => paint(e, now));
+  return null;
+}
+
+/** Sets one shape's look for this moment: hidden, being traced, filling in, or finished. */
+function paint(e, now) {
+  const st = e.s.style;
+  if (now >= e.end + FADE_MS) {
+    if (e.settled) return;
+    st.strokeDasharray = st.strokeDashoffset = ''; st.fillOpacity = '';
+    if (!e.hasStroke) st.stroke = st.strokeWidth = '';
+    e.settled = true;
+    return;
+  }
+  const p = Math.max(0, Math.min(1, (now - e.start) / (e.end - e.start)));
+  // Filled shapes without an outline are traced with a hairline in their own colour, then filled.
+  if (!e.hasStroke) { st.stroke = e.fill.startsWith('url') ? '#888' : e.fill; st.strokeWidth = 1; }
+  st.strokeDasharray = e.len;
+  st.strokeDashoffset = e.len * (1 - p);
+  st.fillOpacity = p < 1 ? 0 : e.fillOpacity * Math.min(1, (now - e.end) / FADE_MS);
+}
+
+function tick() {
+  if (!cur) return;
+  const now = performance.now();
+  cur.els.forEach(e => paint(e, now));
+  const pen = cur.els.find(e => now >= e.start && now < e.end && e.len > 0);
+  if (pen) {
+    const pt = pen.s.getPointAtLength(pen.len * (now - pen.start) / (pen.end - pen.start)), m = pen.s.getScreenCTM();
+    const dpr = window.devicePixelRatio;
+    Pilot.cursor((pt.x * m.a + pt.y * m.c + m.e) * dpr, (pt.x * m.b + pt.y * m.d + m.f) * dpr);
+  }
+  if (cur.finished && now >= cur.lastEnd + FADE_MS) { cur = null; Pilot.done('Drawn.'); return; }
+  requestAnimationFrame(tick);
+}
+
+function clearAll() { stage.innerHTML = ''; cur = null; }
+</script></body></html>

@@ -1,0 +1,523 @@
+package app.voicepilot;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Path;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Display;
+import android.view.accessibility.AccessibilityEvent;
+import android.graphics.Rect;
+import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * The accessibility service: the part allowed to see the screen, draw over every app and act in it.
+ * Turned on by the user in Settings > Accessibility. Other classes reach it through `instance`.
+ * Action methods block and may be called from any thread; they return a short result for Claude.
+ */
+public class PilotService extends AccessibilityService {
+    static PilotService instance;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private Overlay overlay;
+
+    @Override
+    protected void onServiceConnected() {
+        Crash.install(this);
+        instance = this;
+        overlay = new Overlay(this);
+        if (ListenService.running) overlay.show();
+    }
+
+    // --- Overlay (safe from any thread) ---
+
+    void showOverlay() { onMain(() -> overlay.show()); }
+    void hideOverlay() { onMain(() -> overlay.hide()); }
+    void say(String text) { onMain(() -> overlay.say(text)); }
+    void say(String text, int hideAfterMs) { onMain(() -> overlay.say(text, hideAfterMs)); }
+    void show(String text) { onMain(() -> overlay.show(text)); }
+    void setState(Overlay.State state) { onMain(() -> overlay.setState(state)); }
+    void setLevel(float level) { onMain(() -> overlay.setLevel(level)); }
+
+    /** "Got it": a light tick you can feel, and the busy glow, the instant a request is accepted. */
+    void acknowledge(String request) {
+        android.os.Vibrator v = getSystemService(android.os.Vibrator.class);
+        if (v != null) v.vibrate(android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_TICK));
+        onMain(() -> { overlay.setState(Overlay.State.THINKING); overlay.show("“" + request + "”"); });
+    }
+
+    void setWorking(boolean working) { onMain(() -> overlay.setCursorTouchable(!working)); }
+
+    /** Draws an SVG (coordinates in screenshot pixels), animated; blocks until it is finished. */
+    String drawSvg(String svg, int viewW, int viewH) throws Exception {
+        CompletableFuture<String> done = new CompletableFuture<>();
+        onMain(() -> overlay.drawSvg(svg, viewW, viewH, done::complete));
+        return done.get(3, TimeUnit.MINUTES); // big pictures take a while to trace
+    }
+
+    void streamSvg(String partialSvg) {
+        Screen last = lastScreen;
+        if (last != null) onMain(() -> overlay.streamSvg(partialSvg, last.width, last.height));
+    }
+
+    String moveCursor(int x, int y) {
+        glide(x, y);
+        return "Your cursor is now at " + x + "," + y + " (screen pixels) and stays there.";
+    }
+
+    /** Glides the cursor to a point and waits until it arrives, so you see where it is going. */
+    private void glide(int x, int y) {
+        CompletableFuture<Integer> ms = new CompletableFuture<>();
+        onMain(() -> ms.complete(overlay.glideTo(x, y)));
+        try { Thread.sleep(waitFor(ms)); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+    }
+
+    private static long waitFor(CompletableFuture<Integer> ms) {
+        try { return ms.get(2, TimeUnit.SECONDS) + 30; } catch (Exception e) { return 0; }
+    }
+
+    void clearDrawing() { onMain(() -> overlay.clearDrawing()); }
+
+    // --- Seeing ---
+
+    private volatile long lastChange, lastScrolled;
+    private static final long PASS_THROUGH_MS = 80;
+    private volatile Screen lastScreen;
+
+    /**
+     * Returns as soon as the app stops changing (no UI events for QUIET_MS), instead of a fixed pause.
+     * Capped so animations that never stop don't stall us.
+     */
+    void waitForScreenToSettle() throws InterruptedException {
+        final long QUIET_MS = 250, MIN_MS = 120, MAX_MS = 1000;
+        long start = System.currentTimeMillis();
+        while (true) {
+            long now = System.currentTimeMillis();
+            if (now - start >= MAX_MS) return;
+            if (now - start >= MIN_MS && now - lastChange >= QUIET_MS) return;
+            Thread.sleep(40);
+        }
+    }
+
+    /** The element list; with pixels, also a screenshot (slow: the system takes 100-300 ms for one). */
+    Screen capture(boolean pixels) throws Exception {
+        if (!pixels) {
+            android.graphics.Rect size = getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics().getBounds();
+            lastScreen = Screen.of(null, size.width(), size.height(), getWindows());
+            return lastScreen;
+        }
+        CompletableFuture<Bitmap> shot = new CompletableFuture<>();
+        takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+            @Override public void onSuccess(ScreenshotResult r) {
+                Bitmap hw = Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(), r.getColorSpace());
+                shot.complete(hw.copy(Bitmap.Config.ARGB_8888, false));
+                r.getHardwareBuffer().close();
+            }
+            @Override public void onFailure(int code) {
+                shot.completeExceptionally(new Exception("screenshot failed (code " + code + ")"));
+            }
+        });
+        Bitmap bitmap = shot.get(5, TimeUnit.SECONDS);
+        lastScreen = Screen.of(bitmap, bitmap.getWidth(), bitmap.getHeight(), getWindows());
+        return lastScreen;
+    }
+
+    // --- Acting (coordinates in real screen pixels) ---
+
+    String tap(int x, int y) { return gesture(x, y, x, y, 60, "Tapped."); }
+
+    /** Taps element #n from the last screen: a direct click if it accepts one, else a tap on its centre. */
+    String tapElement(int n) {
+        AccessibilityNodeInfo node = element(n);
+        if (node == null) return "No element #" + n + " on the last screen.";
+        android.graphics.Rect r = new android.graphics.Rect();
+        node.getBoundsInScreen(r);
+        glide(r.centerX(), r.centerY());
+        for (AccessibilityNodeInfo n2 = node; n2 != null; n2 = n2.getParent()) {
+            if (n2.isClickable()) return n2.performAction(AccessibilityNodeInfo.ACTION_CLICK) ? "Tapped." : tap(r.centerX(), r.centerY());
+        }
+        return tap(r.centerX(), r.centerY());
+    }
+
+    /** Types into element #n (no tap needed). submit=true presses enter afterwards. */
+    String typeInto(int n, String text, boolean replace, boolean submit) {
+        AccessibilityNodeInfo node = element(n);
+        if (node == null || !node.isEditable()) return "Element #" + n + " is not a text box.";
+        android.graphics.Rect r = new android.graphics.Rect();
+        node.getBoundsInScreen(r);
+        glide(r.centerX(), r.centerY());
+        node.performAction(AccessibilityNodeInfo.ACTION_CLICK); // focus it, so enter goes to the right box
+        String result = setText(node, text, replace);
+        if (submit) node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+        return result;
+    }
+
+    Screen lastScreen() { return lastScreen; }
+
+    private AccessibilityNodeInfo element(int n) {
+        Screen s = lastScreen;
+        return s == null || n < 0 || n >= s.count ? null : s.nodes.get(n);
+    }
+    String longPress(int x, int y) { return gesture(x, y, x, y, 800, "Long-pressed."); }
+
+    String swipe(int x1, int y1, int x2, int y2, int ms) { return gesture(x1, y1, x2, y2, Math.max(ms, 100), "Swiped."); }
+
+    /**
+     * A quick series of taps (single or double), e.g. moves in a game. gapMs is the time per tap, glide included:
+     * smaller is faster.
+     */
+    String taps(java.util.List<int[]> points, int gapMs) {
+        int done = 0;
+        for (int[] p : points) {
+            long start = System.currentTimeMillis();
+            int x = p[0], y = p[1];
+            CompletableFuture<Integer> ms = new CompletableFuture<>();
+            onMain(() -> ms.complete(overlay.glideTo(x, y, gapMs / 2)));
+            try { Thread.sleep(waitFor(ms)); } catch (InterruptedException e) { break; }
+            String r = dispatch(p[2] == 1 ? doubleTap(x, y) : stroke(x, y, x, y, 40), 40, "ok");
+            if (!r.equals("ok")) return "Stopped after " + done + " taps: " + r;
+            done++;
+            long left = gapMs - (System.currentTimeMillis() - start);
+            if (left > 0) try { Thread.sleep(left); } catch (InterruptedException e) { break; }
+        }
+        return "Did " + done + " of " + points.size() + " taps.";
+    }
+
+    private static GestureDescription stroke(int x1, int y1, int x2, int y2, int ms) {
+        Path path = new Path();
+        path.moveTo(x1, y1);
+        path.lineTo(x2, y2);
+        return new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path, 0, ms)).build();
+    }
+
+    private static GestureDescription doubleTap(int x, int y) {
+        Path path = new Path();
+        path.moveTo(x, y);
+        return new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, 40))
+                .addStroke(new GestureDescription.StrokeDescription(path, 120, 40)).build();
+    }
+
+    private String gesture(int x1, int y1, int x2, int y2, int ms, String ok) {
+        glide(x1, y1);
+        if (x1 != x2 || y1 != y2) onMain(() -> overlay.follow(x1, y1, x2, y2, ms));
+        return dispatch(stroke(x1, y1, x2, y2, ms), ms, ok);
+    }
+
+    private String dispatch(GestureDescription g, int ms, String ok) {
+        CompletableFuture<String> done = new CompletableFuture<>();
+        setWorking(true); // the drag area sits under the cursor: let this touch pass through to the app
+        // Android applies that a moment later; a touch sent before then lands on Pilot itself and is lost.
+        try { Thread.sleep(PASS_THROUGH_MS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        onMain(() -> dispatchGesture(g, new GestureResultCallback() {
+            @Override public void onCompleted(GestureDescription d) { done.complete(ok); }
+            @Override public void onCancelled(GestureDescription d) { done.complete("Gesture was cancelled by the system."); }
+        }, null));
+        try {
+            return done.get(ms + 3000L, TimeUnit.MILLISECONDS);
+        } catch (Exception e) {
+            return "Gesture failed: " + e.getMessage();
+        } finally {
+            setWorking(false);
+        }
+    }
+
+    String pressKey(String key) {
+        int action;
+        switch (key) {
+            case "back": action = GLOBAL_ACTION_BACK; break;
+            case "home": action = GLOBAL_ACTION_HOME; break;
+            case "recents": action = GLOBAL_ACTION_RECENTS; break;
+            case "notifications": action = GLOBAL_ACTION_NOTIFICATIONS; break;
+            case "enter": {
+                AccessibilityNodeInfo field = focusedField();
+                return field != null && field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId())
+                        ? "Pressed enter." : "No text box is focused to press enter in.";
+            }
+            default: return "Unknown key: " + key;
+        }
+        return performGlobalAction(action) ? "Pressed " + key + "." : "Could not press " + key + ".";
+    }
+
+    /** Types into the focused text box in any app. replace=false appends to what is there. */
+    String typeText(String text, boolean replace) {
+        AccessibilityNodeInfo field = focusedField();
+        if (field == null) return "No text box is focused. Tap one first.";
+        return setText(field, text, replace);
+    }
+
+    private String setText(AccessibilityNodeInfo field, String text, boolean replace) {
+        CharSequence current = field.isShowingHintText() || field.getText() == null ? "" : field.getText();
+        Bundle args = new Bundle();
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                replace || current.length() == 0 ? text : current + text);
+        return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) ? "Typed." : "The text box refused the text.";
+    }
+
+    private AccessibilityNodeInfo focusedField() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        AccessibilityNodeInfo field = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        return field != null && field.isEditable() ? field : null;
+    }
+
+    /** Opens the installed app whose name best matches, e.g. "Chrome" or "WhatsApp". */
+    String openApp(String name) {
+        PackageManager pm = getPackageManager();
+        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        ResolveInfo best = null;
+        String wanted = name.trim().toLowerCase();
+        StringBuilder all = new StringBuilder();
+        for (ResolveInfo app : pm.queryIntentActivities(launcher, 0)) {
+            String label = app.loadLabel(pm).toString();
+            all.append(label).append(", ");
+            String l = label.toLowerCase(), joined = l.replace(" ", ""), w = wanted.replace(" ", "");
+            if (l.equals(wanted) || joined.equals(w)) { best = app; break; }
+            if (best == null && (l.contains(wanted) || joined.contains(w))) best = app;
+        }
+        if (best == null) return "No app called \"" + name + "\". Installed apps: " + all;
+        Intent open = pm.getLaunchIntentForPackage(best.activityInfo.packageName);
+        if (open == null) return "That app can't be opened directly.";
+        startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        return "Opened " + best.loadLabel(pm) + ".";
+    }
+
+    String openUrl(String url) {
+        if (!url.matches("^[a-zA-Z][a-zA-Z0-9+.-]*:.*")) url = "https://" + url; // keep tel:, sms:, geo:, mailto:
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return "Opened " + url + ".";
+        } catch (Exception e) {
+            return "Could not open " + url + ": " + e.getMessage();
+        }
+    }
+
+    // --- Direct actions: one step instead of tapping through screens ---
+
+    String media(String action) {
+        int key;
+        switch (action) {
+            case "play": key = android.view.KeyEvent.KEYCODE_MEDIA_PLAY; break;
+            case "pause": key = android.view.KeyEvent.KEYCODE_MEDIA_PAUSE; break;
+            case "next": key = android.view.KeyEvent.KEYCODE_MEDIA_NEXT; break;
+            case "previous": key = android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS; break;
+            case "stop": key = android.view.KeyEvent.KEYCODE_MEDIA_STOP; break;
+            default: key = android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+        }
+        android.media.AudioManager audio = getSystemService(android.media.AudioManager.class);
+        audio.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key));
+        audio.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key));
+        return "Sent " + action + " to the media player.";
+    }
+
+    /** +1 louder, -1 quieter, 0 mute/unmute. */
+    String volumeStep(int direction) {
+        android.media.AudioManager audio = getSystemService(android.media.AudioManager.class);
+        int adjust = direction > 0 ? android.media.AudioManager.ADJUST_RAISE
+                : direction < 0 ? android.media.AudioManager.ADJUST_LOWER : android.media.AudioManager.ADJUST_TOGGLE_MUTE;
+        for (int i = 0; i < (direction == 0 ? 1 : 2); i++) // two notches: one is barely audible
+            audio.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, adjust, 0);
+        int max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+        return "Volume " + Math.round(100f * audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) / max) + "%";
+    }
+
+    /** Most of a page down (or up), from the middle. Slow enough not to fling: it stops where it says. */
+    String scroll(boolean down) {
+        android.graphics.Rect s = getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics().getBounds();
+        int x = s.width() / 2, top = s.height() * 25 / 100, bottom = s.height() * 75 / 100;
+        return surelyScroll(down, x, top, bottom, 450) ? (down ? "Scrolled down." : "Scrolled up.") : "Nothing here scrolls that way.";
+    }
+
+    /**
+     * A visible swipe like a finger; if the page didn't move (the app ignored it, or it hit an edge case), the
+     * page is scrolled directly instead. Either way the content moves.
+     */
+    private boolean surelyScroll(boolean down, int x, int top, int bottom, int ms) {
+        long before = System.currentTimeMillis();
+        if (down) swipe(x, bottom, x, top, ms); else swipe(x, top, x, bottom, ms);
+        for (int i = 0; i < 8 && lastScrolled < before; i++) {
+            try { Thread.sleep(40); } catch (InterruptedException e) { return false; }
+        }
+        if (lastScrolled >= before) return true;
+        AccessibilityNodeInfo list = biggestScrollable(getRootInActiveWindow());
+        boolean moved = list != null && list.performAction(down
+                ? AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD.getId()
+                : AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD.getId());
+        Trace.log("swipe didn't scroll; direct scroll " + (moved ? "worked" : "found nothing"));
+        return moved;
+    }
+
+    private static AccessibilityNodeInfo biggestScrollable(AccessibilityNodeInfo node) {
+        if (node == null) return null;
+        AccessibilityNodeInfo best = node.isScrollable() && node.isVisibleToUser() ? node : null;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo c = biggestScrollable(node.getChild(i));
+            if (c != null && (best == null || area(c) > area(best))) best = c;
+        }
+        return best;
+    }
+
+    private static long area(AccessibilityNodeInfo n) {
+        Rect r = new Rect();
+        n.getBoundsInScreen(r);
+        return (long) r.width() * r.height();
+    }
+
+    private volatile Thread autoScroll;
+
+    /** Keeps scrolling, a steady half page at a time, until stopAutoScroll ("stop"). */
+    String startAutoScroll(boolean down) {
+        stopAutoScroll();
+        Thread t = new Thread(() -> {
+            android.graphics.Rect s = getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics().getBounds();
+            int x = s.width() / 2, from = s.height() * 62 / 100, to = s.height() * 38 / 100;
+            while (autoScroll == Thread.currentThread()) {
+                surelyScroll(down, x, to, from, 700);
+                try { Thread.sleep(1100); } catch (InterruptedException e) { return; } // time to read
+            }
+        }, "auto-scroll");
+        autoScroll = t;
+        t.start();
+        return "Scrolling " + (down ? "down" : "up") + ". Say stop.";
+    }
+
+    void stopAutoScroll() { Thread t = autoScroll; autoScroll = null; if (t != null) t.interrupt(); }
+
+    boolean isAutoScrolling() { return autoScroll != null; }
+
+    /** Screen brightness 0-100. Needs the one-time "Modify system settings" permission. */
+    String brightness(int percent) {
+        if (!android.provider.Settings.System.canWrite(this)) {
+            openWriteSettings();
+            return "Allow Voice Pilot to modify system settings (one time), then ask again.";
+        }
+        android.content.ContentResolver cr = getContentResolver();
+        android.provider.Settings.System.putInt(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE,
+                android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+        int p = Math.max(0, Math.min(100, percent));
+        // Eyes see brightness roughly on a square curve: 50% should look half as bright, not almost full.
+        android.provider.Settings.System.putInt(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS,
+                Math.max(1, Math.round(255 * (p / 100f) * (p / 100f))));
+        return "Brightness " + p + "%.";
+    }
+
+    /** +1 brighter, -1 darker, by a clearly visible step. */
+    String brightnessStep(int direction) { return brightness(currentBrightness() + direction * 20); }
+
+    private int currentBrightness() {
+        int raw = android.provider.Settings.System.getInt(getContentResolver(), android.provider.Settings.System.SCREEN_BRIGHTNESS, 128);
+        return Math.round(100 * (float) Math.sqrt(raw / 255f));
+    }
+
+    private void openWriteSettings() {
+        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + getPackageName()))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    String volume(int percent) {
+        android.media.AudioManager audio = getSystemService(android.media.AudioManager.class);
+        int max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Math.round(max * Math.max(0, Math.min(100, percent)) / 100f), 0);
+        return "Media volume set to " + percent + "%.";
+    }
+
+    String alarm(int hour, int minute, String label) {
+        return launch(new Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+                .putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour).putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute)
+                .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label).putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true),
+                "Alarm set for " + hour + ":" + String.format(java.util.Locale.ROOT, "%02d", minute) + ".");
+    }
+
+    String timer(int seconds, String label) {
+        return launch(new Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+                .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, seconds)
+                .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label).putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true),
+                "Timer set for " + seconds + " seconds.");
+    }
+
+    String flashlight(boolean on) {
+        try {
+            android.hardware.camera2.CameraManager cams = getSystemService(android.hardware.camera2.CameraManager.class);
+            for (String id : cams.getCameraIdList()) {
+                Boolean flash = cams.getCameraCharacteristics(id).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                if (Boolean.TRUE.equals(flash)) { cams.setTorchMode(id, on); return "Flashlight " + (on ? "on." : "off."); }
+            }
+            return "No flashlight found.";
+        } catch (Exception e) {
+            return "Flashlight failed: " + e.getMessage();
+        }
+    }
+
+    private String launch(Intent intent, String ok) {
+        try {
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return ok;
+        } catch (Exception e) {
+            return "Failed: " + e.getMessage();
+        }
+    }
+
+    private void onMain(Runnable r) {
+        if (Looper.myLooper() == Looper.getMainLooper()) r.run(); else main.post(r);
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        overlay.hide();
+        instance = null;
+        return super.onUnbind(intent);
+    }
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        // Our own bubble and cursor change every step; they must not count as the app still moving.
+        if (getPackageName().contentEquals(String.valueOf(event.getPackageName()))) return;
+        lastChange = System.currentTimeMillis();
+        if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) lastScrolled = lastChange;
+    }
+    @Override public void onInterrupt() {}
+
+    /**
+     * True when what Pilot just heard is already written in a text box on screen: you are dictating to
+     * another app (Claude, WhatsApp, the keyboard's mic), not talking to Pilot. Free: no AI, no screenshot.
+     */
+    boolean dictatedOnScreen(String heard) {
+        java.util.Set<String> said = words(heard);
+        if (said.size() < 4) return false; // too short to tell
+        try {
+            for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+                if (w.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue; // our own bubble
+                AccessibilityNodeInfo root = w.getRoot();
+                if (root != null && holdsMost(root, said, 0)) return true;
+            }
+        } catch (RuntimeException e) { return false; } // the screen changed under us: assume not
+        return false;
+    }
+
+    private static boolean holdsMost(AccessibilityNodeInfo node, java.util.Set<String> said, int depth) {
+        if (depth > 40) return false;
+        CharSequence text = node.getText();
+        if (text != null && text.length() > 10) {
+            java.util.Set<String> shown = words(text.toString());
+            int hits = 0;
+            for (String w : said) if (shown.contains(w)) hits++;
+            if (hits >= said.size() * 0.6) return true;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null && holdsMost(child, said, depth + 1)) return true;
+        }
+        return false;
+    }
+
+    private static java.util.Set<String> words(String s) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (String w : s.toLowerCase(java.util.Locale.ROOT).split("[^\\p{L}\\p{N}']+")) if (w.length() > 1) out.add(w);
+        return out;
+    }
+}

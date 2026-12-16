@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pilot's cursor: a white pointer with a violet-to-cyan edge, inside the icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="43" android:translateY="37" android:scaleX="1.45" android:scaleY="1.45">
+        <path android:pathData="M0,0 L0,20 L5,15 L9,23 L12,21.5 L8,14 L15,14 Z"
+            android:fillColor="#FFFFFFFF" android:strokeWidth="1.4" android:strokeLineJoin="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="15" android:endY="23"
+                    android:startColor="#FF7C5CFF" android:endColor="#FF00D4FF" />
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

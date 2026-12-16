@@ -1,0 +1,162 @@
+package app.voicepilot;
+
+import android.content.Context;
+import android.media.AudioAttributes;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import java.util.Locale;
+
+/**
+ * Pilot's spoken replies, with the phone's built-in voice (free, offline). While it talks, and for a moment
+ * after, the ears ignore what they hear, so Pilot never answers its own voice. But the moment you start talking
+ * over it, it stops (barge-in): it learns how loud its own voice comes back through the mic, and a voice clearly
+ * louder than that, for a sixth of a second, is you. Like a person, it finishes the word it is on, then pauses;
+ * if all you said was "yeah" or "mm-hm", it picks up where it left off.
+ */
+final class Mouth {
+    private static final long ECHO_MS = 600; // the room still rings briefly after the last word
+
+    private static TextToSpeech tts;
+    private static volatile boolean talking;
+    private static final java.util.concurrent.atomic.AtomicInteger pending = new java.util.concurrent.atomic.AtomicInteger();
+    private static volatile boolean audible; // sound is actually coming out (not just queued)
+    private static volatile long quietSince;
+    private static volatile long talkingUntil; // a hard limit: a voice engine that never reports back can't mute Pilot
+
+    static void start(Context ctx) {
+        if (tts != null) return;
+        Locale locale = Language.current(ctx) == Language.GERMAN ? Locale.GERMANY : Locale.US;
+        tts = new TextToSpeech(ctx.getApplicationContext(), status -> {
+            if (status != TextToSpeech.SUCCESS) return;
+            tts.setLanguage(locale);
+            pickNaturalVoice(locale);
+            tts.setSpeechRate(1.0f); // natural pace; faster sounds robotic
+            tts.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override public void onStart(String id) { talking = true; audible = true; }
+                @Override public void onDone(String id) {
+                    if (pending.decrementAndGet() > 0) return; // more queued: still talking
+                    talking = false; audible = false; quietSince = System.currentTimeMillis();
+                }
+                @Override public void onError(String id) { onDone(id); }
+                // Each word as it starts. When interrupted, stop here: the previous word has just been finished.
+                @Override public void onRangeStart(String id, int start, int end, int frame) {
+                    wordStart = start;
+                    if (yielding) pauseAfterWord();
+                }
+            });
+        }, "com.google.android.tts");
+    }
+
+    /**
+     * The phone ships several voices; the default is often the flattest. Take the most natural one for
+     * the language that runs on the phone itself (no network wait), preferring the right country.
+     */
+    private static void pickNaturalVoice(Locale locale) {
+        android.speech.tts.Voice best = null;
+        int bestScore = -1;
+        java.util.Set<android.speech.tts.Voice> voices = tts.getVoices();
+        if (voices == null) return;
+        for (android.speech.tts.Voice v : voices) {
+            if (!v.getLocale().getLanguage().equals(locale.getLanguage())) continue;
+            if (v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+            int score = v.getQuality() * 10
+                    + (v.isNetworkConnectionRequired() ? 0 : 5)
+                    + (v.getLocale().getCountry().equals(locale.getCountry()) ? 3 : 0);
+            if (score > bestScore) { bestScore = score; best = v; }
+        }
+        if (best != null) { tts.setVoice(best); Trace.log("voice: " + best.getName() + " (quality " + best.getQuality() + ")"); }
+    }
+
+    private static final long FINISH_WORD_MS = 350;  // if the engine reports no word boundary by then, stop anyway
+    private static final long RESUME_WITHIN_MS = 8000;
+    private static final java.util.regex.Pattern BACKCHANNEL = java.util.regex.Pattern.compile(
+            "(yeah|yes|yep|okay|ok|mm+|mhm|mm-?hm|uh-?huh|right|sure|go on|i see|cool|got it|ja|genau|okay|aha|stimmt)[.!]?",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static volatile String speaking = "", leftOver;
+    private static volatile int wordStart;
+    private static volatile boolean yielding;
+    private static volatile long yieldedAt;
+
+    static void speak(Context ctx, String text) {
+        if (tts == null || !Agent.speakReplies(ctx) || text == null || text.isBlank()) return;
+        speaking = text;
+        wordStart = 0;
+        leftOver = null;
+        yielding = false;
+        long start = Math.max(System.currentTimeMillis(), talking ? talkingUntil : 0); // queued after what is still playing
+        talkingUntil = start + 1500 + text.length() * 90L; // generous for ~11 chars a second
+        pending.incrementAndGet();
+        talking = true; // set now, not on onStart: the mic must not catch the first syllable
+        if (tts.speak(text, TextToSpeech.QUEUE_ADD, null, "reply") != TextToSpeech.SUCCESS) {
+            pending.decrementAndGet();
+            talking = false; // the engine isn't ready or refused: stay listening
+            Trace.log("voice engine refused to speak");
+        }
+    }
+
+    /** Stops speaking politely, remembering the rest in case you only said "mm-hm". */
+    private static synchronized void pauseAfterWord() {
+        if (!yielding) return;
+        yielding = false;
+        if (tts != null) tts.stop();
+        pending.set(0);
+        String s = speaking;
+        leftOver = wordStart > 0 && wordStart < s.length() ? s.substring(wordStart) : null;
+        yieldedAt = System.currentTimeMillis();
+        Trace.log("you talked over me: paused after a word");
+    }
+
+    /** "Yeah" / "mm-hm" right after an interruption means "go on": carry on talking. True if it did. */
+    static boolean resumeIfJustListening(Context ctx, String heard) {
+        String rest = leftOver;
+        if (rest == null || System.currentTimeMillis() - yieldedAt > RESUME_WITHIN_MS) return false;
+        if (!BACKCHANNEL.matcher(heard.trim()).matches()) { leftOver = null; return false; }
+        leftOver = null;
+        speak(ctx, rest);
+        return true;
+    }
+
+    static void hush() { if (tts != null) tts.stop(); pending.set(0); talking = false; audible = false; quietSince = System.currentTimeMillis(); }
+
+    // Pilot used to cut itself off: it measured its echo before the sound had started (silence), so its own
+    // voice then looked like you talking over it. Now it measures only while sound plays, keeps measuring
+    // (a louder word raises the bar), and needs you clearly louder for a quarter of a second.
+    private static final int LEARN_WINDOWS = 12;  // ~0.4 s of real playback
+    private static final int BARGE_WINDOWS = 8;   // ~0.25 s of you being louder
+    private static final float MARGIN = 0.18f;
+    private static int heardWindows, louder;
+    private static float echo;
+
+    /** Every mic window (32 ms) while Pilot talks. Pauses politely when someone clearly talks over it. */
+    static void listen(float level, boolean voice) {
+        busy(); // applies the time limit
+        if (!talking || !audible) { heardWindows = 0; louder = 0; echo = 0; return; }
+        if (heardWindows++ < LEARN_WINDOWS) { echo = Math.max(echo, level); return; }
+        boolean over = voice && level > echo * 1.5f + MARGIN;
+        if (!over) { echo = Math.max(echo * 0.995f, level); louder = 0; return; }
+        if (++louder >= BARGE_WINDOWS && !yielding) {
+            Trace.log(String.format(java.util.Locale.US, "you talked over me (%.2f vs echo %.2f)", level, echo));
+            yielding = true;  // stop at the end of this word (onRangeStart), or shortly anyway
+            talking = false;  // your words count from now on
+            quietSince = 0;
+            main.postDelayed(Mouth::pauseAfterWord, FINISH_WORD_MS);
+        }
+    }
+
+    /** True while Pilot is speaking or its voice may still be in the room. */
+    static boolean busy() {
+        long now = System.currentTimeMillis();
+        if (talking && now > talkingUntil) { talking = false; Trace.log("voice engine went silent: listening again"); }
+        return talking || now - quietSince < ECHO_MS;
+    }
+
+    static void stop() {
+        if (tts != null) { tts.shutdown(); tts = null; }
+        talking = false;
+    }
+
+    private Mouth() {}
+}

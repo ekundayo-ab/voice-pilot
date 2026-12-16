@@ -1,0 +1,41 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "app.voicepilot"
+    compileSdk 35
+    defaultConfig {
+        applicationId "app.voicepilot"
+        minSdk 31
+        targetSdk 35
+        versionCode 47
+        versionName "0.47"
+        ndk { abiFilters "arm64-v8a" } // modern phones only; keeps the app small
+    }
+    // Official releases are signed with a private key (keystore.properties, never committed).
+    // Without it, release builds use the debug key, so anyone can build and install.
+    def keys = rootProject.file("keystore.properties")
+    signingConfigs {
+        if (keys.exists()) {
+            def p = new Properties()
+            keys.withInputStream { p.load(it) }
+            release { storeFile rootProject.file(p.storeFile); storePassword p.storePassword; keyAlias p.keyAlias; keyPassword p.keyPassword }
+        }
+    }
+    buildTypes { release { signingConfig keys.exists() ? signingConfigs.release : signingConfigs.debug; minifyEnabled false } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+// sherpa-onnx isn't on Maven; fetch its release AAR once instead of committing 50 MB.
+def sherpa = file("libs/sherpa-onnx-1.13.8.aar")
+if (!sherpa.exists()) {
+    sherpa.parentFile.mkdirs()
+    new URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar").withInputStream { i -> sherpa.withOutputStream { it << i } }
+}
+
+dependencies {
+    // Free, offline speech: Silero voice detection + Whisper, via sherpa-onnx (release AAR from GitHub).
+    implementation files("libs/sherpa-onnx-1.13.8.aar")
+    // Unpacks the Whisper model download (.tar.bz2). 1.21 has no extra dependencies.
+    implementation "org.apache.commons:commons-compress:1.21"
+    implementation "com.anthropic:anthropic-java:3.19.0"
+}

@@ -1,0 +1,19 @@
+# Build output
+build/
+.gradle/
+*.apk
+*.aab
+
+# Machine-specific and secret: never commit
+local.properties
+keystore.properties
+*.jks
+*.keystore
+
+# Downloaded by the build
+app/libs/
+
+# Editors
+.idea/
+*.iml
+.DS_Store
