@@ -8,6 +8,10 @@ Say what you want. A glowing cursor moves across your screen and does it: taps, 
 
 [**Download the APK**](../../releases/latest) · Android 12+ · Free and open source · Powered by Claude
 
+<img src="docs/demo.gif" width="300" alt="Pilot opens Wikipedia, scrolls hands-free, stops on command, and draws a sports car">
+
+<sub>Real screen recording, nothing staged · <a href="docs/demo.mp4">MP4</a></sub>
+
 </div>
 
 ---
@@ -37,7 +41,7 @@ Say what you want. A glowing cursor moves across your screen and does it: taps, 
 The first start downloads a free backup speech model (about 210 MB) once.
 
 <div align="center">
-<img src="docs/home-dark.png" width="260" alt="Home screen, dark"> &nbsp; <img src="docs/home-light.png" width="260" alt="Home screen, light">
+<img src="docs/act-scroll.png" width="200" alt="Pilot scrolling a Wikipedia article hands-free"> &nbsp; <img src="docs/act-draw.png" width="200" alt="Pilot drawing a sports car on the screen"> &nbsp; <img src="docs/home-light.png" width="200" alt="Home screen, light"> &nbsp; <img src="docs/home-dark.png" width="200" alt="Home screen, dark">
 </div>
 
 ## What it costs
