@@ -149,7 +149,7 @@ public class MainActivity extends Activity {
         getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : light, light);
     }
 
-    @Override protected void onResume() { super.onResume(); main.post(tick); }
+    @Override protected void onResume() { super.onResume(); if (TestDoor.startRequested && !ListenService.running) { TestDoor.startRequested = false; onPower(); } main.post(tick); }
     @Override protected void onPause() { main.removeCallbacks(tick); super.onPause(); }
 
     // --- State ---

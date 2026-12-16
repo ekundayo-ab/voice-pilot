@@ -30,6 +30,7 @@ public class ListenService extends Service implements Ears.Listener {
     private PowerManager.WakeLock screenOn;
     private Ears ears;
     private Attention attention;
+    static volatile ListenService current; // for TestDoor
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -49,6 +50,7 @@ public class ListenService extends Service implements Ears.Listener {
                 .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "voicepilot:screen");
         screenOn.acquire();
         attention = new Attention(this);
+        current = this;
         Mouth.start(this);
         OtherMic.watch(this);
         pilot(PilotService::showOverlay);
@@ -159,6 +161,7 @@ public class ListenService extends Service implements Ears.Listener {
         main.removeCallbacksAndMessages(null);
         Agent.stop();
         if (ears != null) ears.stop();
+        current = null;
         if (attention != null) attention.shutdown();
         Mouth.stop();
         if (screenOn != null) screenOn.release();
