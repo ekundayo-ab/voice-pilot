@@ -25,11 +25,14 @@ final class Crash {
         });
     }
 
-    /** The last crash report, shortened, or null. */
+    /** The last crash in the past hour, as two lines (when, what), or null: an old crash must not hide the activity. */
     static String last(Context ctx) {
         try {
-            String s = new String(Files.readAllBytes(file(ctx).toPath()));
-            return s.length() > 1500 ? s.substring(0, 1500) + "…" : s;
+            File f = file(ctx);
+            if (System.currentTimeMillis() - f.lastModified() > 3_600_000) return null;
+            String[] lines = new String(Files.readAllBytes(f.toPath())).split("\n", 3);
+            String s = lines[0] + (lines.length > 1 ? "\n" + lines[1] : "");
+            return s.length() > 300 ? s.substring(0, 300) + "…" : s;
         } catch (Exception e) {
             return null;
         }

@@ -18,11 +18,14 @@ import java.util.concurrent.Executors;
 class Attention {
     private static final java.util.regex.Pattern WAKE = java.util.regex.Pattern.compile(
             "\\b(pilot|pilots|pilate|pilates|pylot|pilo|piloot|pi lot)\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern MISHEARD_NAME = java.util.regex.Pattern.compile(
+            "(thailand|pirate|pilar|piloto|pilotes|highlight|violet|pile it|pie lot|by lot|hi lot|pallet|palette|pilau)[,.!]?\\s+",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
     private static final int CONTEXT_LINES = 12;
     private static final java.util.regex.Pattern COMMAND = java.util.regex.Pattern.compile(
             "(please |bitte |can you |kannst du )?((what|who|which|how)('s| is| are| do| did| does)? (you|your)|"
             + "(was|wer|wie) (bist|ist dein|ist deine|kannst) |open|close|call|text|send|message|play|pause|stop|skip|next|set|turn|"
-            + "switch|show|go to|find|search|navigate|take|draw|write|type|scroll|tap|click|read|reply|start|move|"
+            + "switch|show|go to|go home|go back|find|search|navigate|take|draw|write|type|scroll|tap|click|read|reply|start|move|"
             + "reduce|increase|lower|raise|dim|keep|make|mute|unmute|resume|louder|quieter|brighter|darker|"
             + "öffne|schließ|ruf|schick|spiel|pausier|stopp|zeig|such|mach|schreib|zeichne|geh|starte)\\b",
             java.util.regex.Pattern.CASE_INSENSITIVE);
@@ -84,6 +87,12 @@ class Attention {
 
         PilotService screen = PilotService.instance;
         if (screen != null && screen.dictatedOnScreen(sentence)) { Trace.log("you were dictating to another app: ignored"); return; }
+
+        // Speech-to-text often turns a first "Pilot" into a near-sound ("Thailand open YouTube"):
+        // a known mishearing right before a command is the name.
+        java.util.regex.Matcher heardAs = MISHEARD_NAME.matcher(sentence.trim());
+        if (heardAs.lookingAt() && COMMAND.matcher(sentence.trim().substring(heardAs.end())).lookingAt())
+            sentence = "Pilot, " + sentence.trim().substring(heardAs.end());
 
         java.util.regex.Matcher m = WAKE.matcher(sentence);
         int at = m.find() ? m.start() : -1;
@@ -150,7 +159,7 @@ class Attention {
                         + "STOP - they want Pilot to stop or cancel what it is doing.\n"
                         + "DO: <request> - the line asks the assistant to do something, or asks it a question (about itself, "
                         + "the screen, or anything at all), even without its name. "
-                        + "Write the request so it stands alone, resolving words like \"that\" from context. The transcript is often misheard: fix it to the closest thing a person would ask a phone (\"what's up\" means WhatsApp).\n"
+                        + "Write the request so it stands alone, resolving words like \"that\" from context. The transcript is often misheard: fix it to the closest thing a person would ask a phone (\"what's up\" means WhatsApp). Never add things they did not ask for; a stray word at the start is usually a misheard \"Pilot\": drop it.\n"
                         + (job.isEmpty() ? "" : "UPDATE: <what to add> - the line carries content for the standing job below; "
                             + "say what to add or change.\nStanding job: " + job + "\n")
                         + (mediaPlaying ? "Music or a video is playing on the phone right now, so some lines are lyrics or "

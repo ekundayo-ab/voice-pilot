@@ -28,9 +28,10 @@ public class TestDoor extends BroadcastReceiver {
                 String text = intent.getStringExtra("text");
                 ListenService s = ListenService.current;
                 if (text == null || s == null) { Trace.log("test: not listening, start first"); return; }
-                Trace.log("test heard: " + text);
+                android.util.Log.i("VoicePilot", "test heard: " + text); // logcat only: the app shows what a real voice would
                 s.onSentence(text);
             }
+            case "clear" -> Trace.clear();
             default -> Trace.log("test: unknown action " + a);
         }
     }

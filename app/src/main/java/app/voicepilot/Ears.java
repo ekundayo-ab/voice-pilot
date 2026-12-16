@@ -31,7 +31,7 @@ class Ears {
         void onLevel(float level);          // loudness 0..1, every 32 ms
     }
 
-    private static final int PREROLL = 16; // windows (~0.5 s) kept so the first word isn't clipped
+    private static final int PREROLL = 40; // windows (~1.3 s): voice detection fires mid-word, and Google dropped "Pilot" at 0.5 s
 
     private static final int RATE = 16000;
     private static final int WINDOW = 512; // Silero's step: 32 ms
@@ -175,7 +175,8 @@ class Ears {
 
         @Override public void done(String text) {
             Trace.log("heard via Google in " + (System.currentTimeMillis() - start) + " ms from first sound: " + text);
-            if (text != null && !isNoise(text)) listener.onSentence(text);
+            if (text == null || text.isBlank()) { failed(-2); return; } // Google heard nothing: Whisper still has the audio
+            if (!isNoise(text)) listener.onSentence(text);
         }
 
         @Override public synchronized void failed(int error) {

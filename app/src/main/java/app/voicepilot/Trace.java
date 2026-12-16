@@ -20,6 +20,8 @@ final class Trace {
         while (lines.size() > MAX) lines.removeLast();
     }
 
+    static synchronized void clear() { lines.clear(); }
+
     static synchronized String dump() { return lines.isEmpty() ? "(nothing yet)" : String.join("\n", lines); }
 
     private Trace() {}
