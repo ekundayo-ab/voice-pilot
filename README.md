@@ -49,7 +49,7 @@ The app is free. Claude is pay-as-you-go: you pay Anthropic for what you use, on
 - Your API key stays on your phone. It is only ever sent to Anthropic.
 - Speech is turned into text on your phone by Android's own recogniser, or by Whisper running locally.
 - When Pilot does a task, it sends the screen's text, and a screenshot only when it needs to see pixels, to Anthropic. Nothing goes anywhere else. There is no server, no account and no tracking.
-- When another app is using the microphone, or you're dictating into another app, Pilot ignores what it hears.
+- When you're dictating into another app (a chat, a search box), Pilot sees the words land there and stays out of it.
 
 ## How it works
 
@@ -60,15 +60,37 @@ mic ─► voice detection ─► speech-to-text ─► "is this for me?" ─┬
 
 Pilot is an Android accessibility service. It reads the screen as text, asks Claude for the next step while Claude is still writing, and acts on each step as it arrives. Tasks it has done before are replayed from a local cache without asking Claude again.
 
-## Build it yourself
+## Develop
 
-Needs JDK 17 and the Android SDK (platform 35).
+Needs JDK 17 or newer and the Android SDK (platform 35). Turn on wireless or USB debugging on your phone, then:
 
 ```sh
-git clone https://github.com/ekundayo-ab/voice-pilot.git
-cd voice-pilot
-./gradlew assembleRelease   # → app/build/outputs/apk/release/app-release.apk
+git clone https://github.com/ekundayo-ab/voice-pilot.git && cd voice-pilot
+./gradlew assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
 ```
+
+Drive it from your computer, without talking (only adb can send these):
+
+```sh
+door() { adb shell am broadcast -n app.voicepilot/.TestDoor "$@"; }
+door -a log --ez on true                # copy Pilot's log to logcat
+door -a start                           # same as tapping the bar
+door -a hear --es text "'open gallery'" # as if you said it
+adb logcat -s VoicePilot                # what it heard, decided and did, with timings
+```
+
+| File | Does |
+|---|---|
+| `Ears`, `GoogleSpeech` | Microphone, voice detection, speech-to-text |
+| `Attention` | Is this for me? Stop, wake word, instant or Claude |
+| `Instant` | Commands done on the phone with no AI |
+| `Agent` | The Claude loop: tools, prompt, model choice |
+| `PilotService`, `Overlay` | Reads the screen, taps and types, draws the cursor and bubble |
+| `Mouth` | Spoken replies; stops when you talk over it |
+| `MainActivity` | The home screen |
+
+Found a bug? Open an issue with your phone model, what you said, and the log lines from that moment.
 
 ## Limits
 
