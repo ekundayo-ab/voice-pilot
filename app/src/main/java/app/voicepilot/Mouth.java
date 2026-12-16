@@ -81,12 +81,14 @@ final class Mouth {
     private static volatile long yieldedAt;
 
     private static final int MAX_SPOKEN_WORDS = 25; // a person answers in a sentence or two, then lets you talk
-    private static volatile String said = "";       // everything said in this stretch of talking, to spot its echo
+    private static volatile String said = "";
+    private static volatile long lastSpokeAt;       // everything said in this stretch of talking, to spot its echo
 
     static void speak(Context ctx, String text) {
         if (tts == null || !Agent.speakReplies(ctx) || text == null || text.isBlank()) return;
         text = brief(text);
         said = talking ? said + " " + text : text;
+        lastSpokeAt = System.currentTimeMillis();
         speaking = text;
         wordStart = 0;
         leftOver = null;
@@ -156,7 +158,7 @@ final class Mouth {
      * talking: stop, however quiet you are compared with Pilot's echo.
      */
     static void heardWhileTalking(String partial) {
-        if (!talking || yielding) return;
+        if (!talking || yielding || isEcho(partial)) return; // my own voice, even misheard ("720 by 1560")
         java.util.Set<String> mine = new java.util.HashSet<>(java.util.Arrays.asList(said.toLowerCase(Locale.ROOT).split("[^\\p{L}']+")));
         int foreign = 0;
         for (String w : partial.toLowerCase(Locale.ROOT).split("[^\\p{L}']+")) if (w.length() > 1 && !mine.contains(w)) foreign++;
@@ -195,6 +197,11 @@ final class Mouth {
         java.util.List<String> out = new java.util.ArrayList<>();
         for (String w : s.toLowerCase(Locale.ROOT).split("[^\\p{L}']+")) if (!w.isEmpty()) out.add(w);
         return out;
+    }
+
+    /** A sentence that repeats what Pilot said in the last 20 s: its own voice, caught by the mic. */
+    static boolean recentEcho(String heard) {
+        return System.currentTimeMillis() - lastSpokeAt < 20_000 && !said.isEmpty() && isEcho(heard);
     }
 
     /** True while Pilot is speaking or its voice may still be in the room. */

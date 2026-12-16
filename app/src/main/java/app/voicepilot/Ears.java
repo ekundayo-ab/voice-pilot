@@ -200,7 +200,7 @@ class Ears {
         SileroVadModelConfig silero = new SileroVadModelConfig();
         silero.setModel(models.vad.getAbsolutePath());
         silero.setThreshold(0.5f);
-        silero.setMinSilenceDuration(0.4f); // a short natural pause ends the sentence
+        silero.setMinSilenceDuration(0.8f); // 0.4 s cut people off mid-sentence ("what is" … pause … "the weather")
         silero.setMinSpeechDuration(0.25f);
         silero.setMaxSpeechDuration(20f);
         VadModelConfig c = new VadModelConfig();

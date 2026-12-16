@@ -116,6 +116,7 @@ public class ListenService extends Service implements Ears.Listener {
             Mouth.hush();
             Trace.log("you spoke while I talked: listening to you");
         }
+        if (Mouth.recentEcho(text)) { Trace.log("ignored my own voice (after I stopped): " + text); return; }
         // Another app using the mic is only logged for now: on some phones Pilot's own recogniser looks like one.
         if (OtherMic.busy()) Trace.log("another app had the mic (not ignoring): " + text);
         if (Mouth.resumeIfJustListening(this, text)) return; // "mm-hm": it carries on

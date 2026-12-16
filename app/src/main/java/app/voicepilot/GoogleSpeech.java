@@ -74,8 +74,7 @@ final class GoogleSpeech {
         /** The sentence is over: ask for the final text now, and never wait long for it. */
         void end() {
             audio.offer(END);
-            // Google's live words are almost always its final words: act on them now, don't wait for the final.
-            if (lastPartial != null) { String t = lastPartial; main.post(() -> deliver(t, 0)); return; }
+            // Wait for the final text: the live words lag behind the voice, so acting on them lost your last words.
             main.post(() -> { if (recognizer != null) recognizer.stopListening(); });
             main.postDelayed(() -> {
                 if (delivered) return;
