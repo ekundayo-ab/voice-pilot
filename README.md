@@ -9,7 +9,7 @@ You watch every move. Say "stop" and it stops.
 
 [**⬇ Download for Android**](../../releases/latest) · free · open source · runs on your own Claude key
 
-https://github.com/user-attachments/assets/63355fcc-6881-4cbf-90fa-46df658d6d6a
+https://github.com/user-attachments/assets/1e0ebd64-c3fd-452a-aae5-3333198471df
 
 <sub>Sound on. Six real takes on a test phone; a computer voice gives the commands. Waiting is sped up only where the badge says so.</sub>
 
@@ -21,7 +21,7 @@ https://github.com/user-attachments/assets/63355fcc-6881-4cbf-90fa-46df658d6d6a
 |---|---|
 | "Pilot, find the address in Anna's last message and take me there" | Reads her message, finds the address, starts directions |
 | "Pilot, tell Sam I'm ten minutes late" | Finds Sam, types it, asks "Send it to Sam?", sends on "yes" |
-| "Pilot, add dentist Thursday at 3 pm" | Puts it in your calendar, with a reminder, in about 3 s |
+| "Pilot, add dentist Thursday at 3 pm" | Puts it in your calendar with a reminder, then shows it there, in about 3 s |
 | "Pilot, take me to the nearest pharmacy" | Starts turn-by-turn directions in one step |
 | "Pilot, read me anything about AI" | Scrolls your feed by itself and reads out what matches, until "stop" |
 | "Pilot, what's in this picture?" | Looks at your screen and tells you, out loud |
@@ -34,7 +34,7 @@ https://github.com/user-attachments/assets/63355fcc-6881-4cbf-90fa-46df658d6d6a
 Start with **"Pilot"** and it acts at once. "Stop" works any time.
 
 <div align="center">
-<img src="docs/do-message.png" width="190" alt="Pilot asking &quot;Send it to Sam?&quot; in the chat, the text already typed"> <img src="docs/do-calendar.png" width="190" alt="Pilot confirming: added to the calendar, Dentist, Thursday 17 December, 15:00"> <img src="docs/do-directions.png" width="190" alt="Turn-by-turn directions to the nearest pharmacy, started by Pilot"> <img src="docs/do-feed.png" width="190" alt="Pilot reading an AI post aloud while scrolling Reddit">
+<img src="docs/do-message.png" width="190" alt="Pilot asking &quot;Send it to Sam?&quot; in the chat, the text already typed"> <img src="docs/do-calendar.png" width="190" alt="The calendar Pilot opened, with the new event Dentist on Thursday at 3 PM"> <img src="docs/do-directions.png" width="190" alt="Turn-by-turn directions to the nearest pharmacy, started by Pilot"> <img src="docs/do-feed.png" width="190" alt="Pilot reading an AI post aloud while scrolling Reddit">
 </div>
 
 ## Why it feels different

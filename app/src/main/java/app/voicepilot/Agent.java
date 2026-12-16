@@ -415,6 +415,60 @@ class Agent {
     private boolean annotating, drew;
     private String sent; // the app confirmed it (a message sent, an event added): done, nothing left to check
 
+    private static final java.util.regex.Pattern READ_ME = java.util.regex.Pattern.compile(
+        "(?i)\\b(read me|tell me about|keep scrolling|lies mir|vorlesen)\\b");
+    private static final java.util.regex.Pattern SEARCH_URL = java.util.regex.Pattern.compile(
+        "(?i)^(https?://[^/?#]+)/(?:search|explore|hashtag)\\b.*|^(https?://[^/?#]+)/?\\?.*\\bq=.*");
+
+    /** "Open Reddit and read me anything about AI" wants the feed itself, read for AI, not a search for "AI" (which
+     *  also shows fewer posts and, on Reddit, may be blocked). The prompt says so, but the fast model sometimes
+     *  searches anyway: a search link on such a request goes to the site's front page instead. */
+    /** The fast model sometimes runs the next screen header into the topic ("AIScreen 540x1200 px…"): cut it off. */
+    static String cleanTopic(String topic) {
+        return topic == null ? "" : topic.replaceFirst("(?s)\\s*(Screen \\d+x\\d+|Elements:|\\n).*$", "").trim();
+    }
+
+    private static final java.util.regex.Pattern PICK = java.util.regex.Pattern.compile("^\\s*(\\d+)\\s*[:.)\\-–]\\s*(.+?)\\s*$");
+
+    /** The picker's lines "3: sentence" as post number → sentence. Anything else (its notes, NONE) is never spoken. */
+    static Map<Integer, String> picks(String answer, int posts) {
+        Map<Integer, String> out = new java.util.LinkedHashMap<>();
+        for (String line : answer.split("\n")) {
+            java.util.regex.Matcher m = PICK.matcher(line);
+            if (!m.matches()) continue;
+            int n = Integer.parseInt(m.group(1));
+            String said = m.group(2).replaceAll("^[\"“]|[\"”]$", "");
+            if (n >= 1 && n <= posts && !out.containsKey(n) && !said.toLowerCase(java.util.Locale.ROOT).matches(".*\\bnot about\\b.*"))
+                out.put(n, said);
+        }
+        return out;
+    }
+
+    /** The same post seen again, maybe cut off at the top or bottom of the screen: most of its words match. */
+    static boolean alreadyRead(List<String> read, String post) {
+        java.util.Set<String> words = words(post);
+        for (String r : read) {
+            java.util.Set<String> other = words(r), both = new java.util.HashSet<>(words);
+            both.retainAll(other);
+            if (!words.isEmpty() && both.size() >= 0.6 * Math.min(words.size(), other.size())) return true;
+        }
+        return false;
+    }
+
+    private static java.util.Set<String> words(String s) {
+        java.util.Set<String> w = new java.util.HashSet<>();
+        for (String t : s.toLowerCase(java.util.Locale.ROOT).split("[^\\p{L}\\p{N}]+")) if (t.length() > 2) w.add(t);
+        return w;
+    }
+
+    static String feedHome(String request, String url) {
+        if (request == null || url == null || !READ_ME.matcher(request).find()) return url;
+        if (request.toLowerCase(java.util.Locale.ROOT).matches(".*\\b(search|such)\\w*\\b.*")) return url; // a search was asked for
+        java.util.regex.Matcher m = SEARCH_URL.matcher(url);
+        if (!m.matches()) return url;
+        return (m.group(1) != null ? m.group(1) : m.group(2)) + "/";
+    }
+
     private static boolean isQuestion(String request) {
         String r = request.trim().toLowerCase();
         return r.endsWith("?") || r.matches("(what|who|why|how|when|where|which|whose|tell me|explain|"
@@ -501,7 +555,11 @@ class Agent {
             case "set_timer": return pilot.timer(num(in, "seconds"), in.containsKey("label") ? str(in, "label") : "");
             case "flashlight": return pilot.flashlight(Boolean.TRUE.equals(in.get("on")));
             case "open_app": pilot.show("Opening " + str(in, "name")); return pilot.openApp(str(in, "name"));
-            case "open_url": pilot.show("Opening " + str(in, "url")); return pilot.openUrl(str(in, "url"));
+            case "open_url": {
+                String url = feedHome(request, str(in, "url"));
+                pilot.show("Opening " + url.replaceFirst("^https?://(www\\.)?", "").replaceFirst("/$", ""));
+                return pilot.openUrl(url);
+            }
             case "message": {
                 pilot.show("Messaging " + str(in, "to"));
                 String r = pilot.message(str(in, "to"), str(in, "text"), in.containsKey("app") ? str(in, "app") : "sms");
@@ -548,16 +606,28 @@ class Agent {
                 return r;
             }
             case "read_feed": {
-                String topic = str(in, "topic");
+                String topic = cleanTopic(str(in, "topic"));
                 boolean de = Language.current(ctx) == Language.GERMAN;
                 String lang = Language.current(ctx).label;
+                List<String> read = new ArrayList<>(); // posts already read aloud: never again, even scrolled half off
                 String started = pilot.startReading(batch -> {
+                    List<String> posts = new ArrayList<>();
+                    for (String p : batch) if (!alreadyRead(read, p)) posts.add(p);
+                    if (posts.isEmpty()) return new ArrayList<>();
+                    StringBuilder numbered = new StringBuilder();
+                    for (int i = 0; i < posts.size(); i++) numbered.append(i + 1).append(". ").append(posts.get(i)).append("\n---\n");
                     String picked = quick(ctx, "You listen to a social feed for the user and pick out posts about: " + topic + ". "
-                            + "For each post below that is really about it, write one short spoken sentence (under 25 words) saying "
-                            + "what it says, like a friend reading it out. Start with the post itself (no intro like \"Posts about\"). One per line, no numbers, in " + lang + ". "
-                            + "If none is about it, reply exactly NONE.", String.join("\n---\n", batch));
+                            + "For each numbered post below that is really about it, write one line: its number, a colon, and one short "
+                            + "spoken sentence (under 25 words) saying what it says, like a friend reading it out, in " + lang + ". "
+                            + "Example: \"3: Epic says AI will make games faster to build.\" Only those lines: no other words, nothing "
+                            + "about the posts you skip. If none is about it, reply exactly NONE.", numbered.toString());
                     List<String> out = new ArrayList<>();
-                    for (String line : picked.split("\n")) if (!line.isBlank() && !line.trim().equalsIgnoreCase("NONE")) out.add(line.trim());
+                    for (Map.Entry<Integer, String> e : picks(picked, posts.size()).entrySet()) {
+                        String post = posts.get(e.getKey() - 1);
+                        if (alreadyRead(read, post)) continue;
+                        read.add(post);
+                        out.add(e.getValue());
+                    }
                     return out;
                 });
                 if (!started.equals("Reading.")) return started; // something in the way: the model clears it and calls again

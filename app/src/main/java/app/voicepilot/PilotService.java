@@ -435,6 +435,11 @@ public class PilotService extends AccessibilityService {
         alert.put("minutes", 30);
         alert.put("method", android.provider.CalendarContract.Reminders.METHOD_ALERT);
         getContentResolver().insert(android.provider.CalendarContract.Reminders.CONTENT_URI, alert);
+        // Show it: the calendar opens on that day with the new event in it, proof you can see at a glance.
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("content://com.android.calendar/time/" + from))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception ignored) { } // no calendar app: the spoken confirmation is enough
         return "Added to the calendar: " + title + ", " + at.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM, HH:mm"))
             + " (" + minutes + " min), with a reminder 30 minutes before.";
     }
