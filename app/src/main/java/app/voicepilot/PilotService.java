@@ -466,6 +466,10 @@ public class PilotService extends AccessibilityService {
         } catch (Exception e) {
             return "Could not open the chat: " + e.getMessage();
         }
+        // Ask only once the chat is really there: its Send button on screen (up to 4 s for a cold start).
+        for (int i = 0; i < 40 && findSend(getRootInActiveWindow()) == null; i++) {
+            try { Thread.sleep(100); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+        }
         return "Opened the " + (wa ? "WhatsApp" : "SMS") + " chat with " + name + " (" + number + "), the text typed in.";
     }
 

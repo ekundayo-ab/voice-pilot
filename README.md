@@ -9,9 +9,9 @@ You watch every move. Say "stop" and it stops.
 
 [**⬇ Download for Android**](../../releases/latest) · free · open source · runs on your own Claude key
 
-https://github.com/user-attachments/assets/75e79ace-03fb-4245-9ac0-1b44f6bd541b
+https://github.com/user-attachments/assets/4f6ebdd1-2238-41ea-8260-56186d0ea239
 
-<sub>Real recording on a test phone. A computer voice gives the commands; Pilot answers in its own voice. Waiting time is sped up.</sub>
+<sub>Message · Calendar · Directions · Read your feed. Real recording on a test phone: a computer voice gives the commands, Pilot answers in its own voice. Only page loading is sped up.</sub>
 
 </div>
 
@@ -19,10 +19,13 @@ https://github.com/user-attachments/assets/75e79ace-03fb-4245-9ac0-1b44f6bd541b
 
 | You say | Pilot |
 |---|---|
+| "Pilot, tell Sam I'm ten minutes late" | Finds Sam, types it, asks "Send it to Sam?", sends on "yes" |
+| "Pilot, add dentist Thursday at 3 pm" | Puts it in your calendar, with a reminder, in about 3 s |
+| "Pilot, take me to the nearest pharmacy" | Starts turn-by-turn directions in one step |
+| "Pilot, read me anything about AI" | Scrolls your feed by itself and reads out what matches, until "stop" |
 | "Pilot, what's in this picture?" | Looks at your screen and tells you, out loud |
 | "Pilot, turn on dark mode" | Finds the switch in Settings and flips it |
-| "Pilot, open WhatsApp and tell Sam I'm running late" | Opens the chat, types it, sends it |
-| "Pilot, keep scrolling" · "Stop" | Reads with you, hands-free |
+| "Pilot, remind me at 6 to call the doctor" | Sets the alarm, labelled |
 | "Pilot, brightness 30" · "Pilot, go home" | Instant: done on the phone, no AI |
 | "Pilot, draw a red sports car" | Draws it live over your screen |
 | "Shut up" · "I'm not talking to you" | Goes quiet until you say its name |
@@ -30,7 +33,7 @@ https://github.com/user-attachments/assets/75e79ace-03fb-4245-9ac0-1b44f6bd541b
 Start with **"Pilot"** and it acts at once. "Stop" works any time.
 
 <div align="center">
-<img src="docs/act-answer.png" width="190" alt="Pilot describing NASA's picture of the day"> <img src="docs/act-settings.png" width="190" alt="Pilot turning on dark mode in Settings"> <img src="docs/act-draw.png" width="190" alt="Pilot drawing a red sports car over the home screen"> <img src="docs/home-dark.png" width="190" alt="Pilot's home screen, dark">
+<img src="docs/do-message.png" width="190" alt="Pilot asking &quot;Send it to Sam?&quot; in the chat, the text already typed"> <img src="docs/do-calendar.png" width="190" alt="Pilot confirming: added to the calendar, Dentist, Thursday 17 December, 15:00"> <img src="docs/do-directions.png" width="190" alt="Turn-by-turn directions to the nearest pharmacy, started by Pilot"> <img src="docs/do-feed.png" width="190" alt="Pilot reading an AI post aloud while scrolling Reddit">
 </div>
 
 ## Why it feels different

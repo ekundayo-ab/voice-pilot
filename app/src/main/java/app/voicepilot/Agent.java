@@ -326,6 +326,7 @@ class Agent {
                 if (toolId == null) return;
                 String id = toolId;
                 toolId = null;
+                started = true; // the tool shows its own bubbles ("Send it to Sam?"): the clock must not paint over them
                 runner.run(id, toolName, Recipes.parse(toolJson.toString()));
             });
             event.contentBlockDelta().ifPresent(d -> {
