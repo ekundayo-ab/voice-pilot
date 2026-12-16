@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# A clean test emulator WITH sound and your Mac's microphone, ready for Pilot: for demos with real speech.
+#   make emu-sound          start it (port 5602), install the app, switch Pilot on; then: make emu-key
+#   make emu-sound STOP=1   shut it down (it is read-only: everything on it is gone)
+# Uses a clean image and its own adb server, so your phone is never touched. The window
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SDK="${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}"
+PORT="${EMU_PORT:-5602}"
+SERIAL="emulator-$PORT"
+export ANDROID_AVD_HOME="$HOME/.android-test/avd"
+adb_emu() {
+	HOME="$HOME/.android-test/adb-home" ANDROID_ADB_SERVER_PORT=5038 ADB_MDNS_AUTO_CONNECT=none \
+		ADB_MDNS_OPENSCREEN=0 adb -s "$SERIAL" "$@"
+}
+case "${1:-}" in -h | --help)
+	sed -n '2,4p' "$0" | sed 's/^# \{0,1\}//'
+	exit 0
+	;;
+esac
+
+if [ "${STOP:-}" = 1 ]; then
+	adb_emu emu kill >/dev/null 2>&1 && echo "✓ $SERIAL is down" || echo "$SERIAL wasn't running"
+	exit 0
+fi
+
+if ! adb_emu get-state >/dev/null 2>&1; then
+	echo "starting $SERIAL with sound and your Mac's microphone…"
+	nohup "$SDK/emulator/emulator" -avd ac-36 -port "$PORT" -read-only -snapshot clean -no-snapshot-save \
+		-no-boot-anim -gpu host -feature -Vulkan -allow-host-audio >"${TMPDIR:-/tmp}/emu-sound.log" 2>&1 &
+fi
+for _ in $(seq 1 90); do
+	[ "$(adb_emu shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+	sleep 2
+done
+[ "$(adb_emu shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || {
+	echo "error: $SERIAL didn't start; see ${TMPDIR:-/tmp}/emu-sound.log" >&2
+	exit 1
+}
+
+apk="$ROOT/app/build/outputs/apk/release/app-release.apk"
+[ -f "$apk" ] || { echo "error: build the app first: ./gradlew assembleRelease" >&2; exit 1; }
+adb_emu install -r "$apk" >/dev/null
+for p in RECORD_AUDIO POST_NOTIFICATIONS; do adb_emu shell pm grant app.voicepilot "android.permission.$p"; done
+adb_emu shell appops set app.voicepilot WRITE_SETTINGS allow
+adb_emu shell settings put secure enabled_accessibility_services app.voicepilot/app.voicepilot.PilotService
+adb_emu shell settings put secure accessibility_enabled 1
+adb_emu emu avd hostmicon >/dev/null
+# A tidy status bar for recordings: 9:41, full battery and signal, no notification icons.
+adb_emu shell settings put global sysui_demo_allowed 1
+for c in "enter" "clock -e hhmm 0941" "battery -e level 100 -e plugged false" "network -e wifi show -e level 4" \
+	"network -e mobile show -e level 4 -e datatype none" "notifications -e visible false"; do
+	# shellcheck disable=SC2086 # each line is the demo command and its extras
+	adb_emu shell am broadcast -a com.android.systemui.demo -e command $c >/dev/null
+done
+adb_emu shell am start -n app.voicepilot/.MainActivity >/dev/null
+
+osascript -e 'tell application "System Events" to set frontmost of (first process whose name contains "qemu") to true' \
+	-e 'delay 0.5' -e 'tell application "System Events" to keystroke "t" using {option down, shift down}' >/dev/null 2>&1 ||
+	echo "(couldn't float the window: press ⌥⇧T on it)"
+echo "✓ $SERIAL is ready with sound. Next: make emu-key (your test key), then Pilot starts with the Start button."
