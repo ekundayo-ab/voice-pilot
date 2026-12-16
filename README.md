@@ -28,7 +28,7 @@ No wake word. Pilot works out when you're talking to it. Say "Pilot" if you want
 
 ## Install in 3 minutes
 
-1. **Download** `voice-pilot.apk` from [Releases](../../releases/latest) on your phone and open it. Allow your browser to install apps if asked.
+1. **Download** the APK from [Releases](../../releases/latest) on your phone and open it. Allow your browser to install apps if asked.
 2. **Turn it on.** Open Pilot and tap the bar at the bottom. Android opens Accessibility settings: switch on **Voice Pilot**.
    Greyed out? Go to Settings › Apps › Voice Pilot › ⋮ (top right) › **Allow restricted settings**, then try again.
 3. **Add your key.** Create a Claude API key at [console.anthropic.com](https://console.anthropic.com/settings/keys). In Pilot, tap **Claude key** and paste it.
