@@ -36,6 +36,10 @@ No wake word. Pilot works out when you're talking to it. Say "Pilot" if you want
 
 The first start downloads a free backup speech model (about 210 MB) once.
 
+<div align="center">
+<img src="docs/home-dark.png" width="260" alt="Home screen, dark"> &nbsp; <img src="docs/home-light.png" width="260" alt="Home screen, light">
+</div>
+
 ## What it costs
 
 The app is free. Claude is pay-as-you-go: you pay Anthropic for what you use, on your own key. Pilot keeps it low: simple commands (scroll, volume, open app) never call Claude at all, and most steps run on Claude's fastest, cheapest model.

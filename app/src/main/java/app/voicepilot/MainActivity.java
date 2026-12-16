@@ -64,8 +64,6 @@ public class MainActivity extends Activity {
         c = dark ? DARK : LIGHT;
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
-        int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-        getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : light, light);
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -143,6 +141,9 @@ public class MainActivity extends Activity {
         page.addView(power, powerLp);
 
         setContentView(page);
+        // Only after setContentView: before it the window has no bars to colour (that crashed 0.46-0.47 on open).
+        int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : light, light);
     }
 
     @Override protected void onResume() { super.onResume(); main.post(tick); }
