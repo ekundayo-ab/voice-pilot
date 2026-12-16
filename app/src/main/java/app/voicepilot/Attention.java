@@ -48,13 +48,75 @@ class Attention {
     private static final long BACK_OFF_MS = 3 * 60_000;
     private volatile long nameOnlyUntil;
 
+    // "Okay, stop.", "stop, stop, stop", "stop scrolling", "pause the video", or a "pause" at the end of a long line
+    // that a video's dialogue ran into ("…valley pores": speech-to-text's usual "pause"): what you say last is what counts.
+    // Never "don't stop" or "can't stop".
+    private static final java.util.regex.Pattern STOP_LAST = java.util.regex.Pattern.compile(
+            "(?:^|\\s)(?<!(?:don't|dont|never|can't|cant|won't|not|nicht) )(stop|stopp|pause|paws|pores|halt|cancel|abbrechen|aufhören)"
+            + "(?: (?:it|that|now|please|scrolling|the video|the music|bitte|jetzt|stop|pause))*$");
+    private static final java.util.regex.Pattern STOP_FIRST = java.util.regex.Pattern.compile(
+            "^(?:(?:ok|okay|hey|pilot|please|no|wait|bitte|nein)\\s)*(stop|stopp|pause|halt|hör auf)"
+            + "(?: (?:it|that|now|please|pilot|scrolling|everything|the video|the music|right now|bitte|jetzt|stop|pause))*$");
+
+    /** A stop or pause, however it is worded around it. */
+    static boolean isStop(String sentence) {
+        String s = sentence.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}' ]+", " ").replaceAll("\\s+", " ").trim();
+        return !s.isEmpty() && (STOP.matcher(s).matches() || STOP_LAST.matcher(s).find() || STOP_FIRST.matcher(s).matches());
+    }
+
     /** Must be obeyed at once, even mid-speech: stop, or back off. */
     static boolean urgent(String sentence) {
-        return STOP.matcher(sentence.trim().replaceAll("[.!?,]+$", "")).matches() || BACK_OFF.matcher(sentence).find();
+        return isStop(sentence) || BACK_OFF.matcher(sentence).find();
+    }
+
+    private volatile long stoppedAt;
+
+    /**
+     * The words so far, while you are still talking (or a video talks over you): a stop at the end is obeyed now,
+     * not when the sentence ends. Only while something is moving, so a sentence that merely starts with "stop" is safe.
+     */
+    void hearPartial(String words) {
+        duckOnName(words);
+        if (!isStop(words) || System.currentTimeMillis() - stoppedAt < 3000) return;
+        PilotService p = PilotService.instance;
+        boolean moving = Agent.isRunning() || (p != null && p.isAutoScrolling())
+                || ctx.getSystemService(android.media.AudioManager.class).isMusicActive() || Mouth.busy();
+        if (moving) { Trace.log("stop heard mid-sentence: " + words); stopEverything(); }
+    }
+
+    // While a video talks, "Pilot" turns it down at once (as any phone assistant does), so what you say next is heard
+    // over it instead of being lost in its dialogue. The volume comes back once the sentence is handled, or after 8 s.
+    private static final long DUCK_MS = 8000;
+    private final android.os.Handler later = new android.os.Handler(android.os.Looper.getMainLooper());
+    private int duckedFrom = -1, duckedTo = -1;
+
+    private synchronized void duckOnName(String words) {
+        if (duckedFrom >= 0 || !WAKE.matcher(words).find()) return;
+        android.media.AudioManager audio = ctx.getSystemService(android.media.AudioManager.class);
+        if (!audio.isMusicActive()) return;
+        int volume = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+        duckedFrom = volume;
+        duckedTo = Math.max(1, volume / 4);
+        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, duckedTo, 0);
+        PilotService p = PilotService.instance;
+        if (p != null) later.post(() -> p.show("Listening…"));
+        later.postDelayed(this::unduck, DUCK_MS);
+        Trace.log("heard my name over the media: turned it down " + volume + " → " + duckedTo);
+    }
+
+    private synchronized void unduck() {
+        if (duckedFrom < 0) return;
+        android.media.AudioManager audio = ctx.getSystemService(android.media.AudioManager.class);
+        // Only if nobody changed it meanwhile ("louder" during the dip is the user's choice).
+        if (audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == duckedTo)
+            audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, duckedFrom, 0);
+        duckedFrom = duckedTo = -1;
+        later.removeCallbacksAndMessages(null);
     }
 
     void hear(String sentence) {
-        if (STOP.matcher(sentence.trim().replaceAll("[.!?,]+$", "")).matches()) { stopEverything(); return; }
+        later.postDelayed(this::unduck, 400); // the sentence is in: back up (after an instant "pause" has landed)
+        if (isStop(sentence)) { if (System.currentTimeMillis() - stoppedAt > 3000) stopEverything(); return; }
         if (BACK_OFF.matcher(sentence).find()) {
             Mouth.hush();
             if (Agent.isRunning()) Agent.stop();
@@ -70,6 +132,7 @@ class Attention {
 
     /** Stops whatever is moving: Claude's task, auto-scrolling, Pilot's voice; if nothing is, the music or video. */
     private void stopEverything() {
+        stoppedAt = System.currentTimeMillis();
         Mouth.hush();
         PilotService p = PilotService.instance;
         boolean busy = Agent.isRunning() || (p != null && p.isAutoScrolling());
@@ -100,6 +163,9 @@ class Attention {
             String request = sentence.substring(m.end()).replaceFirst("^[\\s,.!?]+", "").trim();
             String words = request.toLowerCase().replaceAll("[^a-zäöüß ]", "").trim();
             if (words.equals("stop") || words.equals("stopp")) { stopEverything(); return; }
+            // Over a video, its dialogue runs on after the command: "pilot pause and the water always…".
+            if (ctx.getSystemService(android.media.AudioManager.class).isMusicActive()
+                    && words.matches("(?:okay |ok |please )?(stop|stopp|pause|paws|pores)(?: .*)?")) { stopEverything(); return; }
             if (!request.isEmpty()) act(request, false);
             return;
         }
@@ -163,7 +229,10 @@ class Attention {
                         + (job.isEmpty() ? "" : "UPDATE: <what to add> - the line carries content for the standing job below; "
                             + "say what to add or change.\nStanding job: " + job + "\n")
                         + (mediaPlaying ? "Music or a video is playing on the phone right now, so some lines are lyrics or "
-                            + "dialogue from it: IGNORE those. Lines about the media itself (stop, pause, skip, louder) are DO.\n" : "")
+                            + "dialogue from it: IGNORE those. Lines about the media itself (stop, pause, skip, louder) are DO. "
+                            + "Speech-to-text runs the video's voices and the user's into one line: if the line ENDS with a "
+                            + "command to the phone, or a mishearing of one (\"pores\", \"paws\" = pause; \"next\", \"louder\", "
+                            + "\"go back\"), answer DO with just that command.\n" : "")
                         + "If the LATEST line is a command or question a phone assistant could act on (open, call, send, write, draw, find, play, set, show, what/how/where...), answer DO, even when unsure. IGNORE only clear chatter.")
                     .addUserMessage(transcript.toString())
                     .build());

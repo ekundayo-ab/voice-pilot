@@ -99,6 +99,7 @@ public class ListenService extends Service implements Ears.Listener {
 
     @Override
     public void onPartial(String text) {
+        attention.hearPartial(text);
         if (Mouth.busy()) { Mouth.heardWhileTalking(text); return; }
         if (!mediaPlaying()) pilot(p -> p.show("“" + text + "…”"));
     }

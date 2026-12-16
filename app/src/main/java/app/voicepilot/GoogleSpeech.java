@@ -106,6 +106,7 @@ final class GoogleSpeech {
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
                     .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5) // the other guesses can hold a misheard "pause"
                     // Pilot decides where the sentence ends (Silero); don't let Google cut it off at a short pause.
                     .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000)
                     .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000)
@@ -126,7 +127,7 @@ final class GoogleSpeech {
                 if (t != null && !delivered) { lastPartial = t; callback.partial(t); }
             }
             @Override public void onResults(Bundle b) {
-                String t = first(b);
+                String t = stopReading(b);
                 deliver(t != null ? t : lastPartial, 0);
             }
             @Override public void onError(int error) {
@@ -144,6 +145,20 @@ final class GoogleSpeech {
             @Override public void onEndOfSpeech() {}
             @Override public void onEvent(int type, Bundle b) {}
         }
+    }
+
+    /**
+     * The best guess, unless another guess is a stop or pause and the best one isn't: over a video's voices,
+     * "…pause the video" often comes out first as "…cause the video". A wrong pause costs a tap; a missed one, the user's trust.
+     */
+    private static String stopReading(Bundle b) {
+        String best = first(b);
+        ArrayList<String> r = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+        if (best == null || r == null || Attention.isStop(best)) return best;
+        for (String guess : r) {
+            if (guess != null && Attention.isStop(guess)) { Trace.log("heard \"" + best + "\", but also \"" + guess + "\": stopping"); return guess.trim(); }
+        }
+        return best;
     }
 
     private static String first(Bundle b) {
