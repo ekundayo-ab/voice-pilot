@@ -16,15 +16,15 @@ Say what you want. A glowing cursor moves across your screen and does it: taps, 
 
 | You say | Pilot does |
 |---|---|
-| "Open WhatsApp and tell Sam I'm running late" | Opens the chat, types it, sends it |
-| "Scroll" · "Keep scrolling" · "Stop" | Scrolls the page you're on, hands-free |
-| "Brightness 30" · "Volume up" · "Torch on" | Done instantly, no AI needed |
-| "Set an alarm for 6:45" | Sets it in your clock app |
-| "Draw a Porsche 911" | Draws it live over your screen |
-| "What's on my screen?" | Reads it and tells you |
+| "Pilot, open WhatsApp and tell Sam I'm running late" | Opens the chat, types it, sends it |
+| "Pilot, scroll" · "Pilot, keep scrolling" · "Stop" | Scrolls the page you're on, hands-free |
+| "Pilot, brightness 30" · "Pilot, volume up" | Done instantly, no AI needed |
+| "Pilot, set an alarm for 6:45" | Sets it in your clock app |
+| "Pilot, draw a Porsche 911" | Draws it live over your screen |
+| "Pilot, what's on my screen?" | Reads it and tells you |
 | "Shut up" · "I'm not talking to you" | Goes quiet and waits for its name |
 
-No wake word. Pilot works out when you're talking to it. Say "Pilot" if you want to be sure.
+**Start with "Pilot".** It knows at once you mean it and acts straight away. Without the name it tries to work out whether you're talking to it, which is slower and sometimes wrong. "Stop" works any time, name or not.
 
 ## Install in 3 minutes
 
@@ -32,7 +32,7 @@ No wake word. Pilot works out when you're talking to it. Say "Pilot" if you want
 2. **Turn it on.** Open Pilot and tap the bar at the bottom. Android opens Accessibility settings: switch on **Voice Pilot**.
    Greyed out? Go to Settings › Apps › Voice Pilot › ⋮ (top right) › **Allow restricted settings**, then try again.
 3. **Add your key.** Create a Claude API key at [console.anthropic.com](https://console.anthropic.com/settings/keys). In Pilot, tap **Claude key** and paste it.
-4. **Tap the bar and talk.**
+4. **Tap the bar and say "Pilot, open the camera".**
 
 The first start downloads a free backup speech model (about 210 MB) once.
 
