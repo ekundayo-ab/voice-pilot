@@ -32,6 +32,9 @@ public class TestDoor extends BroadcastReceiver {
                 s.onSentence(text);
             }
             case "clear" -> Trace.clear();
+            // A test key from the computer (make emu-key), saved as if pasted. Never logged.
+            case "key" -> { String k = intent.getStringExtra("key"); if (k != null && !k.isBlank()) { Agent.saveApiKey(ctx, k); Trace.log("test: key saved"); } }
+            case "lang" -> { try { Language.set(ctx, Language.valueOf(String.valueOf(intent.getStringExtra("lang")))); } catch (IllegalArgumentException e) { Trace.log("test: unknown language"); } }
             case "stop" -> ctx.stopService(new Intent(ctx, ListenService.class)); // same as tapping the bar
             default -> Trace.log("test: unknown action " + a);
         }
