@@ -69,7 +69,7 @@ final class Mouth {
         if (best != null) { tts.setVoice(best); Trace.log("voice: " + best.getName() + " (quality " + best.getQuality() + ")"); }
     }
 
-    private static final long FINISH_WORD_MS = 350;  // if the engine reports no word boundary by then, stop anyway
+    private static final long FINISH_WORD_MS = 200;  // if the engine reports no word boundary by then, stop anyway
     private static final long RESUME_WITHIN_MS = 8000;
     private static final java.util.regex.Pattern BACKCHANNEL = java.util.regex.Pattern.compile(
             "(yeah|yes|yep|okay|ok|mm+|mhm|mm-?hm|uh-?huh|right|sure|go on|i see|cool|got it|ja|genau|okay|aha|stimmt)[.!]?",
@@ -125,8 +125,8 @@ final class Mouth {
     // voice then looked like you talking over it. Now it measures only while sound plays, keeps measuring
     // (a louder word raises the bar), and needs you clearly louder for a quarter of a second.
     private static final int LEARN_WINDOWS = 12;  // ~0.4 s of real playback
-    private static final int BARGE_WINDOWS = 8;   // ~0.25 s of you being louder
-    private static final float MARGIN = 0.18f;
+    private static final int BARGE_WINDOWS = 5;   // ~0.16 s of you being louder
+    private static final float MARGIN = 0.10f;
     private static int heardWindows, louder;
     private static float echo;
 
@@ -135,7 +135,7 @@ final class Mouth {
         busy(); // applies the time limit
         if (!talking || !audible) { heardWindows = 0; louder = 0; echo = 0; return; }
         if (heardWindows++ < LEARN_WINDOWS) { echo = Math.max(echo, level); return; }
-        boolean over = voice && level > echo * 1.5f + MARGIN;
+        boolean over = voice && level > echo * 1.2f + MARGIN;
         if (!over) { echo = Math.max(echo * 0.995f, level); louder = 0; return; }
         if (++louder >= BARGE_WINDOWS && !yielding) {
             Trace.log(String.format(java.util.Locale.US, "you talked over me (%.2f vs echo %.2f)", level, echo));
@@ -144,6 +144,23 @@ final class Mouth {
             quietSince = 0;
             main.postDelayed(Mouth::pauseAfterWord, FINISH_WORD_MS);
         }
+    }
+
+    /**
+     * Words the recogniser caught while Pilot was talking. Three or more that Pilot isn't saying means you are
+     * talking: stop, however quiet you are compared with Pilot's echo.
+     */
+    static void heardWhileTalking(String partial) {
+        if (!talking || yielding) return;
+        java.util.Set<String> mine = new java.util.HashSet<>(java.util.Arrays.asList(speaking.toLowerCase(Locale.ROOT).split("[^\\p{L}']+")));
+        int foreign = 0;
+        for (String w : partial.toLowerCase(Locale.ROOT).split("[^\\p{L}']+")) if (w.length() > 1 && !mine.contains(w)) foreign++;
+        if (foreign < 3) return; // 3, not 2: a misheard echo of my own voice can produce a stray word or two
+        Trace.log("heard you over my voice: \"" + partial + "\"");
+        yielding = true;
+        talking = false;
+        quietSince = 0;
+        main.postDelayed(Mouth::pauseAfterWord, FINISH_WORD_MS);
     }
 
     /** True while Pilot is speaking or its voice may still be in the room. */

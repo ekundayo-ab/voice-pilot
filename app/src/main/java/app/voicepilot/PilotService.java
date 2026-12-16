@@ -268,24 +268,59 @@ public class PilotService extends AccessibilityService {
     }
 
     /** Opens the installed app whose name best matches, e.g. "Chrome" or "WhatsApp". */
+    // Phone in German, user speaking English (or the other way round): the same app, two names.
+    private static final String[][] SAME_APP = {
+        {"gallery", "galerie", "photos", "fotos", "pictures", "bilder"}, {"camera", "kamera"}, {"calendar", "kalender"},
+        {"clock", "uhr", "alarm", "wecker"}, {"settings", "einstellungen"}, {"contacts", "kontakte"},
+        {"messages", "nachrichten", "sms"}, {"phone", "telefon", "dialer"}, {"files", "my files", "eigene dateien", "dateien"},
+        {"calculator", "rechner"}, {"notes", "notizen", "samsung notes"}, {"weather", "wetter"}, {"music", "musik"},
+        {"email", "mail", "e-mail"}, {"browser", "internet", "chrome"}, {"maps", "karten", "google maps"},
+        {"translate", "übersetzer", "google translate"}, {"recorder", "voice recorder", "sprachrekorder"},
+        {"play store", "store", "google play"}, {"reminders", "erinnerungen"},
+    };
+
     String openApp(String name) {
         PackageManager pm = getPackageManager();
         Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        ResolveInfo best = null;
         String wanted = name.trim().toLowerCase();
+        java.util.List<String> names = new java.util.ArrayList<>(java.util.List.of(wanted));
+        for (String[] group : SAME_APP) if (java.util.Arrays.asList(group).contains(wanted)) names.addAll(java.util.Arrays.asList(group));
+
+        ResolveInfo exact = null, partial = null, close = null;
         StringBuilder all = new StringBuilder();
         for (ResolveInfo app : pm.queryIntentActivities(launcher, 0)) {
             String label = app.loadLabel(pm).toString();
             all.append(label).append(", ");
-            String l = label.toLowerCase(), joined = l.replace(" ", ""), w = wanted.replace(" ", "");
-            if (l.equals(wanted) || joined.equals(w)) { best = app; break; }
-            if (best == null && (l.contains(wanted) || joined.contains(w))) best = app;
+            String l = label.toLowerCase(), joined = l.replace(" ", "");
+            for (String n : names) {
+                String w = n.replace(" ", "");
+                if (l.equals(n) || joined.equals(w)) exact = app;
+                else if (partial == null && (l.contains(n) || joined.contains(w))) partial = app;
+                else if (close == null && w.length() >= 5 && editDistance(joined, w) <= 2) close = app; // misheard: "galery"
+            }
+            if (exact != null) break;
         }
+        ResolveInfo best = exact != null ? exact : partial != null ? partial : close;
         if (best == null) return "No app called \"" + name + "\". Installed apps: " + all;
         Intent open = pm.getLaunchIntentForPackage(best.activityInfo.packageName);
         if (open == null) return "That app can't be opened directly.";
         startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         return "Opened " + best.loadLabel(pm) + ".";
+    }
+
+    private static int editDistance(String a, String b) {
+        int[] row = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) row[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            int diag = row[0];
+            row[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int up = row[j];
+                row[j] = Math.min(Math.min(row[j] + 1, row[j - 1] + 1), diag + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+                diag = up;
+            }
+        }
+        return row[b.length()];
     }
 
     String openUrl(String url) {
