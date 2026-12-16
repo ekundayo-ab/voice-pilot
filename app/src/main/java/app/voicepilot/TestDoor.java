@@ -32,6 +32,7 @@ public class TestDoor extends BroadcastReceiver {
                 s.onSentence(text);
             }
             case "clear" -> Trace.clear();
+            case "stop" -> ctx.stopService(new Intent(ctx, ListenService.class)); // same as tapping the bar
             default -> Trace.log("test: unknown action " + a);
         }
     }

@@ -432,8 +432,11 @@ public class PilotService extends AccessibilityService {
         Thread t = new Thread(() -> {
             android.graphics.Rect s = getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics().getBounds();
             int x = s.width() / 2, from = s.height() * 62 / 100, to = s.height() * 38 / 100;
+            int stuck = 0;
             while (autoScroll == Thread.currentThread()) {
-                surelyScroll(down, x, to, from, 700);
+                // The end of the page: stop by itself instead of swiping forever.
+                stuck = surelyScroll(down, x, to, from, 700) ? 0 : stuck + 1;
+                if (stuck >= 2) { if (autoScroll == Thread.currentThread()) autoScroll = null; say("End of the page.", 1500); return; }
                 try { Thread.sleep(1100); } catch (InterruptedException e) { return; } // time to read
             }
         }, "auto-scroll");

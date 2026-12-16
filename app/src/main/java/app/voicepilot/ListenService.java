@@ -165,7 +165,7 @@ public class ListenService extends Service implements Ears.Listener {
         if (attention != null) attention.shutdown();
         Mouth.stop();
         if (screenOn != null) screenOn.release();
-        if (PilotService.instance != null) PilotService.instance.hideOverlay();
+        if (PilotService.instance != null) { PilotService.instance.stopAutoScroll(); PilotService.instance.hideOverlay(); }
         super.onDestroy();
     }
 
