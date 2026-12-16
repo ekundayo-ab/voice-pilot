@@ -104,7 +104,7 @@ class Ears {
                 vad.acceptWaveform(chunk);
 
                 boolean speaking = vad.isSpeechDetected();
-                if (speaking != wasSpeaking) { listener.onSpeaking(speaking); wasSpeaking = speaking; }
+                if (speaking != wasSpeaking) { listener.onSpeaking(speaking); wasSpeaking = speaking; debug("voice " + (speaking ? "starts" : "ends")); }
 
                 preroll.addLast(chunk);
                 if (preroll.size() > PREROLL) preroll.removeFirst();
@@ -114,13 +114,14 @@ class Ears {
                         heard = new Sentence(whisper);
                         try {
                             session = google.begin(heard);
+                            debug("google session begins");
                             for (float[] c : preroll) session.write(c);
                         } catch (java.io.IOException e) {
                             session = null; // Whisper handles this sentence
                         }
                     } else if (session != null) {
                         session.write(chunk);
-                        if (!speaking && System.currentTimeMillis() - lastVoice > ABANDON_MS) { session.end(); session = null; }
+                        if (!speaking && System.currentTimeMillis() - lastVoice > ABANDON_MS) { session.end(); session = null; debug("google session abandoned"); }
                     }
                 }
 
@@ -145,6 +146,8 @@ class Ears {
             if (ns != null) ns.release();
         }
     }
+
+    private static void debug(String s) { if (Trace.toLogcat) android.util.Log.d("VoicePilot", "ears: " + s); }
 
     /** Speech-range loudness on a 0..1 scale (RMS in dB, -50 dB = 0, -10 dB = 1). */
     private static float loudness(float[] s) {
