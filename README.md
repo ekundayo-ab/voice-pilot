@@ -2,33 +2,42 @@
 
 # Voice Pilot
 
-**Talk to your Android phone. It does the rest.**
+### Your whole phone, by voice.
 
-Say what you want. A glowing cursor moves across your screen and does it: taps, types, scrolls, opens apps, sends messages, draws. You watch every step and can stop it with one word.
+Say it. A glowing cursor flies across your screen and does it: taps, types, scrolls, sends, draws.<br>
+You watch every move. Say "stop" and it stops.
 
-[**Download the APK**](../../releases/latest) · Android 12+ · Free and open source · Powered by Claude
+[**⬇ Download for Android**](../../releases/latest) · free · open source · runs on your own Claude key
 
-https://github.com/user-attachments/assets/5e7cc162-9204-47e9-bd84-32006459f7b8
+https://github.com/user-attachments/assets/75e79ace-03fb-4245-9ac0-1b44f6bd541b
 
-<sub>Real screen recording on a clean phone, no edits but the 8× part. What was said is shown as captions.</sub>
+<sub>Real recording on a test phone. A computer voice gives the commands; Pilot answers in its own voice. Waiting time is sped up.</sub>
 
 </div>
 
----
+## Just say it
 
-## Say things like
-
-| You say | Pilot does |
+| You say | Pilot |
 |---|---|
+| "Pilot, what's in this picture?" | Looks at your screen and tells you, out loud |
+| "Pilot, turn on dark mode" | Finds the switch in Settings and flips it |
 | "Pilot, open WhatsApp and tell Sam I'm running late" | Opens the chat, types it, sends it |
-| "Pilot, scroll" · "Pilot, keep scrolling" · "Stop" | Scrolls the page you're on, hands-free |
-| "Pilot, brightness 30" · "Pilot, volume up" | Done instantly, no AI needed |
-| "Pilot, set an alarm for 6:45" | Sets it in your clock app |
-| "Pilot, draw a Porsche 911" | Draws it live over your screen |
-| "Pilot, what's on my screen?" | Reads it and tells you |
-| "Shut up" · "I'm not talking to you" | Goes quiet and waits for its name |
+| "Pilot, keep scrolling" · "Stop" | Reads with you, hands-free |
+| "Pilot, brightness 30" · "Pilot, go home" | Instant: done on the phone, no AI |
+| "Pilot, draw a red sports car" | Draws it live over your screen |
+| "Shut up" · "I'm not talking to you" | Goes quiet until you say its name |
 
-**Start with "Pilot".** It knows at once you mean it and acts straight away. Without the name it tries to work out whether you're talking to it, which is slower and sometimes wrong. "Stop" works any time, name or not.
+Start with **"Pilot"** and it acts at once. "Stop" works any time.
+
+<div align="center">
+<img src="docs/act-answer.png" width="190" alt="Pilot describing NASA's picture of the day"> <img src="docs/act-settings.png" width="190" alt="Pilot turning on dark mode in Settings"> <img src="docs/act-draw.png" width="190" alt="Pilot drawing a red sports car over the home screen"> <img src="docs/home-dark.png" width="190" alt="Pilot's home screen, dark">
+</div>
+
+## Why it feels different
+
+- **You see everything.** Every tap happens in front of you, with a cursor and a one-line note. Nothing runs behind your back.
+- **It's quick.** Simple commands run on the phone in milliseconds. Tasks it has done before replay from memory.
+- **It's yours.** No account, no server, no tracking. Your phone, your key.
 
 ## Install in 3 minutes
 
@@ -39,10 +48,6 @@ https://github.com/user-attachments/assets/5e7cc162-9204-47e9-bd84-32006459f7b8
 4. **Tap the bar and say "Pilot, open the camera".**
 
 The first start downloads a free backup speech model (about 210 MB) once.
-
-<div align="center">
-<img src="docs/act-scroll.png" width="200" alt="Pilot scrolling a Wikipedia article hands-free"> &nbsp; <img src="docs/act-draw.png" width="200" alt="Pilot drawing a sports car on the screen"> &nbsp; <img src="docs/home-light.png" width="200" alt="Home screen, light"> &nbsp; <img src="docs/home-dark.png" width="200" alt="Home screen, dark">
-</div>
 
 ## What it costs
 
