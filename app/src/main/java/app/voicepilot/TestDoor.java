@@ -35,7 +35,7 @@ public class TestDoor extends BroadcastReceiver {
             // A recorded sentence (16 kHz mono 16-bit WAV in Pilot's files folder) heard as if through the mic.
             case "hear-audio" -> hearAudio(ctx, intent.getStringExtra("file"));
             // Save each spoken reply as a WAV next to it too (for demo videos): files/voice/<time>.wav
-            case "record-voice" -> Mouth.recordTo(intent.getBooleanExtra("on", true) ? new java.io.File(ctx.getExternalFilesDir(null), "voice") : null);
+            case "record-voice" -> Mouth.recordTo(ctx, intent.getBooleanExtra("on", true) ? new java.io.File(ctx.getExternalFilesDir(null), "voice") : null);
             // A test key from the computer (make emu-key), saved as if pasted. Never logged.
             case "key" -> { String k = intent.getStringExtra("key"); if (k != null && !k.isBlank()) { Agent.saveApiKey(ctx, k); Trace.log("test: key saved"); } }
             case "lang" -> { try { Language.set(ctx, Language.valueOf(String.valueOf(intent.getStringExtra("lang")))); } catch (IllegalArgumentException e) { Trace.log("test: unknown language"); } }

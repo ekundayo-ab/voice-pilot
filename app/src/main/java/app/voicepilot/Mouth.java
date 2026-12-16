@@ -23,8 +23,24 @@ final class Mouth {
     private static volatile long quietSince;
     private static volatile long talkingUntil; // a hard limit: a voice engine that never reports back can't mute Pilot
 
+    private static Context appCtx;
+
+    /** Switch to the online twin of the current offline voice; false if there is none or it's already online. */
+    private static boolean useOnlineTwin() {
+        android.speech.tts.Voice v = tts.getVoice();
+        if (v == null || !v.getName().endsWith("-local") || tts.getVoices() == null) return false;
+        for (android.speech.tts.Voice o : tts.getVoices())
+            if (o.getName().equals(v.getName().replace("-local", "-network"))) {
+                tts.setVoice(o);
+                Trace.log("voice: offline voice failed, using " + o.getName());
+                return true;
+            }
+        return false;
+    }
+
     static void start(Context ctx) {
         if (tts != null) return;
+        appCtx = ctx.getApplicationContext();
         Locale locale = Language.current(ctx) == Language.GERMAN ? Locale.GERMANY : Locale.US;
         tts = new TextToSpeech(ctx.getApplicationContext(), status -> {
             if (status != TextToSpeech.SUCCESS) return;
@@ -40,6 +56,12 @@ final class Mouth {
                     talking = false; audible = false; quietSince = System.currentTimeMillis();
                 }
                 @Override public void onError(String id) { onDone(id); }
+                @Override public void onError(String id, int code) {
+                    String text = speaking;
+                    onDone(id);
+                    // The offline voice can be listed but missing its data (a fresh phone): the same speaker online, once.
+                    if (useOnlineTwin()) main.post(() -> speak(appCtx, text));
+                }
                 // Each word as it starts. When interrupted, stop here: the previous word has just been finished.
                 @Override public void onRangeStart(String id, int start, int end, int frame) {
                     wordStart = start;
@@ -85,28 +107,34 @@ final class Mouth {
     private static volatile long lastSpokeAt;       // everything said in this stretch of talking, to spot its echo
 
     private static volatile java.io.File recordDir; // test mode: each reply also saved as a WAV (TestDoor)
-    private static TextToSpeech recorder;
+    private static TextToSpeech recorder;              // its own engine, so the live voice's callbacks stay untouched
+    private static volatile boolean recorderReady;
 
-    static void recordTo(java.io.File dir) {
+    static void recordTo(Context ctx, java.io.File dir) {
         recordDir = dir;
-        if (dir != null) dir.mkdirs();
+        if (dir == null) return;
+        dir.mkdirs();
+        if (recorder != null) return;
+        recorder = new TextToSpeech(ctx.getApplicationContext(), st -> {
+            if (st != TextToSpeech.SUCCESS) { Trace.log("test: reply recorder failed"); return; }
+            android.speech.tts.Voice v = tts != null ? tts.getVoice() : null;
+            if (v != null) recorder.setVoice(v);
+            // A fresh test device often lacks the offline voice data: the same speaker online then.
+            if (v != null && v.getName().endsWith("-local") && recorder.getVoices() != null)
+                for (android.speech.tts.Voice o : recorder.getVoices())
+                    if (o.getName().equals(v.getName().replace("-local", "-network"))) recorder.setVoice(o);
+            recorderReady = true;
+        });
     }
 
-    /** A copy of the reply as a file, by its own engine so the live voice's callbacks stay untouched. */
-    private static void record(Context ctx, String text) {
+    /** Saved as files/voice/<device ms when it was said>.wav */
+    private static void record(String text) {
         java.io.File dir = recordDir;
         if (dir == null) return;
-        java.io.File out = new java.io.File(dir, System.currentTimeMillis() + ".wav");
-        if (recorder == null) {
-            android.speech.tts.Voice v = tts.getVoice();
-            recorder = new TextToSpeech(ctx.getApplicationContext(), st -> {
-                if (st != TextToSpeech.SUCCESS) return;
-                if (v != null) recorder.setVoice(v);
-                recorder.synthesizeToFile(text, null, out, "rec");
-            }, tts.getDefaultEngine());
-        } else {
-            recorder.synthesizeToFile(text, null, out, "rec");
-        }
+        if (!recorderReady) { Trace.log("test: reply recorder not ready"); return; }
+        String at = String.valueOf(System.currentTimeMillis());
+        if (recorder.synthesizeToFile(text, null, new java.io.File(dir, at + ".wav"), at) != TextToSpeech.SUCCESS)
+            Trace.log("test: reply not recorded");
     }
 
     static void speak(Context ctx, String text) {
@@ -122,7 +150,7 @@ final class Mouth {
         talkingUntil = start + 1500 + text.length() * 90L; // generous for ~11 chars a second
         pending.incrementAndGet();
         talking = true; // set now, not on onStart: the mic must not catch the first syllable
-        record(ctx, text);
+        record(text);
         if (tts.speak(text, TextToSpeech.QUEUE_ADD, null, "reply") != TextToSpeech.SUCCESS) {
             pending.decrementAndGet();
             talking = false; // the engine isn't ready or refused: stay listening
