@@ -521,7 +521,15 @@ class Agent {
             case "read_chat": pilot.show(Language.current(ctx) == Language.GERMAN ? "Lese den Chat mit " + str(in, "from")
                     : "Reading " + str(in, "from") + "'s messages");
                 return pilot.readChat(str(in, "from"), in.containsKey("app") ? str(in, "app") : "sms");
-            case "draw": pilot.show("Drawing"); { String r = draw(pilot, in); if (!r.startsWith("Drawing failed")) drew = true; return r; }
+            case "draw": pilot.show("Drawing"); {
+                String r = draw(pilot, in);
+                if (r.startsWith("Drawing failed")) return r;
+                drew = true;
+                // Pilot's screenshots leave out its own overlay, so a look would never show the drawing and invite a
+                // pointless clear-and-redraw: the drawing reported "Drawn", it is on screen, the task is done.
+                if (r.startsWith("Drawn")) sent = Language.current(ctx) == Language.GERMAN ? "Fertig." : "There you go.";
+                return r;
+            }
             case "add_event": pilot.show("Adding " + str(in, "title"));
             {
                 String r = pilot.addEvent(str(in, "title"), str(in, "start"), in.containsKey("minutes") ? num(in, "minutes") : 60,
@@ -583,7 +591,9 @@ class Agent {
         Screen last = pilot.lastScreen();
         if (last == null) return "No screen yet.";
         try {
-            return pilot.drawSvg(str(in, "svg"), last.width, last.height);
+            String r = pilot.drawSvg(str(in, "svg"), last.width, last.height);
+            Trace.log("  drawing: " + r);
+            return r;
         } catch (Exception e) {
             return "Drawing failed: " + e; // reported back so Claude can retry, rather than ending the task
         }

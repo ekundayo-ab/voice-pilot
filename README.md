@@ -9,9 +9,9 @@ You watch every move. Say "stop" and it stops.
 
 [**⬇ Download for Android**](../../releases/latest) · free · open source · runs on your own Claude key
 
-https://github.com/user-attachments/assets/4ece4816-627c-496b-ba36-1f2e16a108ca
+https://github.com/user-attachments/assets/63355fcc-6881-4cbf-90fa-46df658d6d6a
 
-<sub>One sentence, two apps, zero taps. Real recording on a test phone, not sped up: a computer voice says the sentence.</sub>
+<sub>Sound on. Six real takes on a test phone; a computer voice gives the commands. Waiting is sped up only where the badge says so.</sub>
 
 </div>
 
