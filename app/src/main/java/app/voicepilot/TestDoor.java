@@ -34,6 +34,17 @@ public class TestDoor extends BroadcastReceiver {
             case "clear" -> Trace.clear();
             // A recorded sentence (16 kHz mono 16-bit WAV in Pilot's files folder) heard as if through the mic.
             case "hear-audio" -> hearAudio(ctx, intent.getStringExtra("file"));
+            // Test speech for demos from any of the phone's voices: list them, or say a sentence into a WAV file.
+            case "voices" -> withVoice(ctx, null, tts -> {
+                StringBuilder all = new StringBuilder();
+                for (android.speech.tts.Voice v : tts.getVoices()) all.append(v.getName()).append(' ');
+                android.util.Log.i("VoicePilot", "test voices: " + all);
+            });
+            case "say-to-file" -> {
+                String text = intent.getStringExtra("text"), file = intent.getStringExtra("file");
+                withVoice(ctx, intent.getStringExtra("voice"), tts -> tts.synthesizeToFile(text, null,
+                        new java.io.File(ctx.getExternalFilesDir(null), String.valueOf(file)), "test"));
+            }
             // Save each spoken reply as a WAV next to it too (for demo videos): files/voice/<time>.wav
             case "record-voice" -> Mouth.recordTo(ctx, intent.getBooleanExtra("on", true) ? new java.io.File(ctx.getExternalFilesDir(null), "voice") : null);
             // A test key from the computer (make emu-key), saved as if pasted. Never logged.
@@ -58,5 +69,21 @@ public class TestDoor extends BroadcastReceiver {
         } catch (Exception e) {
             Trace.log("test: can't play " + name + ": " + e.getMessage());
         }
+    }
+
+    private static android.speech.tts.TextToSpeech testVoice;
+
+    /** A separate voice engine for test speech (Pilot's own stays untouched); the voice is picked by its name. */
+    private static void withVoice(Context ctx, String name, java.util.function.Consumer<android.speech.tts.TextToSpeech> use) {
+        Runnable go = () -> {
+            if (name != null)
+                for (android.speech.tts.Voice v : testVoice.getVoices())
+                    if (v.getName().equals(name)) testVoice.setVoice(v);
+            use.accept(testVoice);
+        };
+        if (testVoice != null) { go.run(); return; }
+        testVoice = new android.speech.tts.TextToSpeech(ctx.getApplicationContext(), st -> {
+            if (st == android.speech.tts.TextToSpeech.SUCCESS) go.run();
+        }, "com.google.android.tts");
     }
 }

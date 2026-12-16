@@ -49,6 +49,20 @@ class Agent {
         for (String w : new String[]{"draw", "sketch", "paint", "illustrat", "zeichne", "mal "}) if (r.contains(w)) return true;
         return false;
     }
+    /** Marking up what is on screen (circle it, label it, annotate the photo): drawn over the screen, not in an editor app. */
+    static boolean isAnnotating(String request) {
+        return java.util.regex.Pattern.compile("annotat|mark (it|this|that|them)? ?up|markup|\\bcircle|highlight|\\blabel|point out|underline|"
+                + "\\barrow|beschrift|markier|einkreis|kreis (es|das|ihn|sie) ein", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(request).find();
+    }
+
+    /** What Pilot did lately, so "what's up with you?" gets a real answer instead of a screen description. */
+    private static final java.util.ArrayDeque<String> lately = new java.util.ArrayDeque<>();
+    private static synchronized void note(String request, String outcome) {
+        lately.addFirst("\"" + request + "\" → " + outcome);
+        while (lately.size() > 3) lately.removeLast();
+    }
+    private static synchronized String lately() { return lately.isEmpty() ? "nothing yet" : String.join("; ", lately); }
+
     private static final int FEW_ELEMENTS = 8; // below this the text list can't describe the screen; send pixels
 
     private static volatile Agent current;
@@ -140,8 +154,10 @@ class Agent {
         try {
             if (replay(pilot)) return;
             boolean art = isDrawing(request); // pictures need a real artist; speed matters less there
+            annotating = !art && isAnnotating(request);
             // Every task starts on the fastest model; it steps up only when the task proves hard (see below).
-            String model = art ? ARTIST_MODEL : Mode.FAST.model;
+            // Marking up a picture needs the stronger eye from the start: it has to place shapes on what it sees.
+            String model = art ? ARTIST_MODEL : annotating ? Mode.SMART.model : Mode.FAST.model;
             currentModel = model;
             MessageCreateParams.Builder params = MessageCreateParams.builder()
                     .model(model)
@@ -157,8 +173,10 @@ class Agent {
             TOOLS.forEach(params::addTool);
 
             List<BetaContentBlockParam> first = new ArrayList<>();
-            first.add(BetaContentBlockParam.ofText("Request: " + request));
-            first.addAll(screenBlocks(pilot, false));
+            first.add(BetaContentBlockParam.ofText("Request: " + request + (annotating
+                    ? "\n(This is a mark-up: draw it over the screen with the draw tool, shapes and short labels placed exactly on "
+                    + "the things in the screenshot. Do not open an editing app. If the photo is not on screen yet, open it first. After drawing, call look once to check it sits right.)" : "")));
+            first.addAll(screenBlocks(pilot, annotating));
             params.addMessage(BetaMessageParam.ofUserOfContentBlockParams(first));
 
             for (int step = 0; step < MAX_STEPS && !cancelled; step++) {
@@ -217,6 +235,7 @@ class Agent {
             if (!cancelled) pilot.say("I stopped after " + MAX_STEPS + " steps. Tell me how to continue.");
         } catch (Exception e) {
             Trace.log("error: " + e);
+            note(request, "failed: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
             if (!cancelled) pilot.say("Something went wrong (" + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()) + "). Say it again?");
         } finally {
             waitingForAnswer = false;
@@ -250,6 +269,10 @@ class Agent {
         StringBuilder text = new StringBuilder();
         for (BetaContentBlock b : reply.content()) b.text().ifPresent(t -> text.append(t.text()));
         String answer = text.length() > 0 ? text.toString().trim() : "Done.";
+        // A mark-up that drew nothing is not done, whatever the model says.
+        if (annotating && !drew) answer = Language.current(ctx) == Language.GERMAN
+                ? "Ich konnte es nicht markieren." : "I couldn't mark it up. Is the picture on screen?";
+        note(request, answer);
         pilot.say(acted && !isQuestion(request) ? firstSentence(answer) : answer); // a job's receipt: one line
         // Talk when talked to (a question, a chat); a job just gets done, with the bubble as the receipt.
         if (!acted || isQuestion(request)) Mouth.speak(ctx, answer);
@@ -371,6 +394,7 @@ class Agent {
 
     private static final java.util.Set<String> NOT_ACTIONS = java.util.Set.of("look", "say", "ask_user", "wait");
     private boolean acted; // did this request change anything on the phone? Then it was a job, not a chat.
+    private boolean annotating, drew;
 
     private static boolean isQuestion(String request) {
         String r = request.trim().toLowerCase();
@@ -459,7 +483,7 @@ class Agent {
             case "flashlight": return pilot.flashlight(Boolean.TRUE.equals(in.get("on")));
             case "open_app": pilot.show("Opening " + str(in, "name")); return pilot.openApp(str(in, "name"));
             case "open_url": pilot.show("Opening " + str(in, "url")); return pilot.openUrl(str(in, "url"));
-            case "draw": pilot.show("Drawing"); return draw(pilot, in);
+            case "draw": pilot.show("Drawing"); { String r = draw(pilot, in); if (!r.startsWith("Drawing failed")) drew = true; return r; }
             case "clear_drawing": pilot.clearDrawing(); return "Cleared.";
             case "look": return "Screenshot attached below.";
             case "say": pilot.show(str(in, "text")); return "Shown.";
@@ -516,6 +540,12 @@ class Agent {
             + "you act with tools until it is done. If they just ask a question (about you, the screen, or anything), "
             + "answer it right away in one or two short sentences, with no tools unless the answer is on the screen. "
             + "Be fast: the user is watching and waiting.\n"
+            + "- Questions about you (\"what's up with you?\", \"are you okay?\", \"what happened?\", \"why did you do that?\") are "
+            + "about Pilot, not the screen: answer from what you did lately, honestly, in one or two sentences. Lately: " + lately() + "\n"
+            + "- Never claim something happened that you did not see happen. After a change the user should see, check the "
+            + "next screen (call look if it is visual) before saying it is done; if it did not work, say so plainly.\n"
+            + "- To annotate, mark up, circle, label or point something out: draw over the screen with the draw tool, "
+            + "shapes and short labels placed on the things you see in the screenshot. Never open an editor app for it.\n"
             + "- When a task is done, end with one short sentence on the result (under 12 words), e.g. \"Playing it now.\" "
             + "Never recount the steps you took, pop-ups you closed or what you checked: the user watched it happen.\n"
             + "- Narrate like a person working: before each set of tool calls write one short sentence (under 10 words) "

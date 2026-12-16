@@ -46,6 +46,8 @@ adb_emu shell appops set app.voicepilot WRITE_SETTINGS allow
 adb_emu shell settings put secure enabled_accessibility_services app.voicepilot/app.voicepilot.PilotService
 adb_emu shell settings put secure accessibility_enabled 1
 adb_emu emu avd hostmicoff >/dev/null
+# Silent alarms, rings and notifications: a timer a test set must never ring on later (Pilot's voice still plays).
+for stream in 2 4 5; do adb_emu shell cmd audio set-volume "$stream" 0 >/dev/null; done
 # A tidy screen for recordings: 9:41, full battery and signal, no notification icons or pop-ups.
 adb_emu shell settings put global sysui_demo_allowed 1
 adb_emu shell settings put global heads_up_notifications_enabled 0
