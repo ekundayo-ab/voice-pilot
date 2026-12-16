@@ -9,9 +9,9 @@ You watch every move. Say "stop" and it stops.
 
 [**⬇ Download for Android**](../../releases/latest) · free · open source · runs on your own Claude key
 
-https://github.com/user-attachments/assets/4f6ebdd1-2238-41ea-8260-56186d0ea239
+https://github.com/user-attachments/assets/4ece4816-627c-496b-ba36-1f2e16a108ca
 
-<sub>Message · Calendar · Directions · Read your feed. Real recording on a test phone: a computer voice gives the commands, Pilot answers in its own voice. Only page loading is sped up.</sub>
+<sub>One sentence, two apps, zero taps. Real recording on a test phone, not sped up: a computer voice says the sentence.</sub>
 
 </div>
 
@@ -19,6 +19,7 @@ https://github.com/user-attachments/assets/4f6ebdd1-2238-41ea-8260-56186d0ea239
 
 | You say | Pilot |
 |---|---|
+| "Pilot, find the address in Anna's last message and take me there" | Reads her message, finds the address, starts directions |
 | "Pilot, tell Sam I'm ten minutes late" | Finds Sam, types it, asks "Send it to Sam?", sends on "yes" |
 | "Pilot, add dentist Thursday at 3 pm" | Puts it in your calendar, with a reminder, in about 3 s |
 | "Pilot, take me to the nearest pharmacy" | Starts turn-by-turn directions in one step |

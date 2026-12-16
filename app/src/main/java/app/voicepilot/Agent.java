@@ -518,6 +518,9 @@ class Agent {
                     return "Not sent: the user said no. The chat stays open with the text typed.";
                 return r + " Asked \"Send it?\"; " + heard + " Do what they want (e.g. change the text with type_text replace=true), then ask again.";
             }
+            case "read_chat": pilot.show(Language.current(ctx) == Language.GERMAN ? "Lese den Chat mit " + str(in, "from")
+                    : "Reading " + str(in, "from") + "'s messages");
+                return pilot.readChat(str(in, "from"), in.containsKey("app") ? str(in, "app") : "sms");
             case "draw": pilot.show("Drawing"); { String r = draw(pilot, in); if (!r.startsWith("Drawing failed")) drew = true; return r; }
             case "add_event": pilot.show("Adding " + str(in, "title"));
             {
@@ -638,6 +641,8 @@ class Agent {
             + "then read_feed with the topic. Do not search; the feed itself is wanted.\n"
             + "- Directions, \"take me to\", \"navigate to\": navigate (one step). To just show places on a map: "
             + "open_url geo:0,0?q=<place>. Never tap around a map.\n"
+            + "- Something someone wrote (\"the address in Anna's message\", \"what time did Sam say\"): read_chat, then act on it "
+            + "at once (an address: navigate to it, with the city if the message implies it). Never open the messaging app by hand for this.\n"
             + "- Calendar: add_event (one step). Reminders at a time: set_alarm with a label; in N minutes: set_timer. "
             + "A bare hour means the next one coming (at 6 in the afternoon = 18:00).\n"
             + "- Prefer open_app and open_url over hunting for icons.\n"
@@ -688,6 +693,9 @@ class Agent {
         tool("message", "Open the chat with a contact (their name as spoken, or a number) with the text already typed in. "
             + "Then it asks the user \"Send it?\" itself and sends on yes. app: sms (default) or whatsapp.",
             Map.of("to", STR, "text", STR, "app", Map.of("type", "string", "enum", List.of("sms", "whatsapp"))), "to", "text"),
+        tool("read_chat", "Open the chat with a contact and read its messages, in one step (no look needed). For anything "
+            + "about what someone wrote: an address to go to, a time to put in the calendar, a question to answer. app: sms (default) or whatsapp.",
+            Map.of("from", STR, "app", Map.of("type", "string", "enum", List.of("sms", "whatsapp"))), "from"),
         tool("open_url", "Open a link. Besides web pages: tel:<number> (dialer), sms:<number>?body=<text>, "
             + "mailto:<address>?subject=..&body=.., geo:0,0?q=<place> (maps), google.navigation:q=<place> (start navigation), "
             + "https://wa.me/<number with country code>?text=<text> (WhatsApp chat with the message typed in), "

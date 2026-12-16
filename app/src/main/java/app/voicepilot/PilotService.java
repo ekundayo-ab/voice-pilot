@@ -466,11 +466,46 @@ public class PilotService extends AccessibilityService {
         } catch (Exception e) {
             return "Could not open the chat: " + e.getMessage();
         }
-        // Ask only once the chat is really there: its Send button on screen (up to 4 s for a cold start).
-        for (int i = 0; i < 40 && findSend(getRootInActiveWindow()) == null; i++) {
+        // Go on only once the chat is really there (up to 4 s for a cold start): its Send button, or with nothing typed
+        // (no Send button yet in most apps) its text field.
+        for (int i = 0; i < 40; i++) {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (text.isEmpty() ? hasEditable(root) : findSend(root) != null) break;
             try { Thread.sleep(100); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
         }
+        if (text.isEmpty()) return "Opened the " + (wa ? "WhatsApp" : "SMS") + " chat with " + name + " (" + number + ").";
         return "Opened the " + (wa ? "WhatsApp" : "SMS") + " chat with " + name + " (" + number + "), the text typed in.";
+    }
+
+    /**
+     * Opens the chat with a contact and reads it off the screen in the same step: no screenshot, no extra permission,
+     * SMS or WhatsApp. "The address in Anna's last message" is then one step away.
+     */
+    String readChat(String from, String app) throws InterruptedException {
+        String r = message(from, "", app);
+        if (!r.startsWith("Opened")) return r;
+        waitForScreenToSettle();
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        collectTexts(getRootInActiveWindow(), lines);
+        if (lines.isEmpty()) return r + " No messages could be read on screen: call look.";
+        java.util.List<String> last = lines.subList(Math.max(0, lines.size() - 25), lines.size());
+        return r.replaceFirst("\\.$", "") + ". On screen, top to bottom (the newest message is at the bottom, above the text field):\n- "
+            + String.join("\n- ", last);
+    }
+
+    private static boolean hasEditable(AccessibilityNodeInfo n) {
+        if (n == null) return false;
+        if (n.isEditable()) return true;
+        for (int i = 0; i < n.getChildCount(); i++) if (hasEditable(n.getChild(i))) return true;
+        return false;
+    }
+
+    /** Every visible text in screen order, skipping the text field: what a person reads in a chat. */
+    private static void collectTexts(AccessibilityNodeInfo n, java.util.List<String> out) {
+        if (n == null || !n.isVisibleToUser() || n.isEditable()) return;
+        CharSequence t = n.getText() != null ? n.getText() : n.getChildCount() == 0 ? n.getContentDescription() : null;
+        if (t != null && t.toString().trim().length() > 1) out.add(t.toString().trim().replace('\n', ' '));
+        for (int i = 0; i < n.getChildCount(); i++) collectTexts(n.getChild(i), out);
     }
 
     /** Taps the chat's Send button (SMS, WhatsApp, most messengers; English or German): by label or view id. */
