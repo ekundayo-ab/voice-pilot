@@ -43,6 +43,8 @@ class Screen {
     }
 
     /** JPEG, base64. Made only when Claude needs to see pixels. */
+    boolean hasPicture() { return full != null; }
+
     String jpegBase64() {
         Bitmap small = Bitmap.createScaledBitmap(full, width, height, true);
         ByteArrayOutputStream jpeg = new ByteArrayOutputStream();

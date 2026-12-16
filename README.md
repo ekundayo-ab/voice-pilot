@@ -84,6 +84,7 @@ door -a hear --es text "'open gallery'" # as if you said it
 adb logcat -s VoicePilot                # what it heard, decided and did, with timings
 ```
 
+`make emu-sound` starts a clean test emulator with sound and Pilot set up (`STOP=1` shuts it down); paste your key in the app. On it, `door -a hear-audio --es file x.wav` plays a recorded sentence (16 kHz mono WAV in Pilot's files folder) as if spoken.
 
 | File | Does |
 |---|---|

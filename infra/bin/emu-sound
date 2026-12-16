@@ -1,20 +1,18 @@
 #!/usr/bin/env bash
-# A clean test emulator WITH sound, ready for Pilot: demos speak to it with recorded audio (TestDoor hear-audio), never the room.
-#   make emu-sound          start it (port 5602), install the app, switch Pilot on; then: make emu-key
-#   make emu-sound STOP=1   shut it down (it is read-only: everything on it is gone)
-# Uses a clean image and its own adb server, so your phone is never touched. The window
+# A clean test emulator with sound, Pilot installed and switched on: for trying Pilot and recording demos.
+#   make emu-sound          start it, install the app, switch Pilot on; then paste your Claude key in the app
+#   make emu-sound STOP=1   shut it down (it starts read-only: nothing on it is kept)
+# Settings (environment): EMU_AVD (default: your first AVD), EMU_PORT (5602), EMU_ADB_HOME (adb's home, default $HOME).
+# Speech for tests goes in as recorded audio through the test door (hear-audio), never the room microphone.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SDK="${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}"
 PORT="${EMU_PORT:-5602}"
 SERIAL="emulator-$PORT"
-export ANDROID_AVD_HOME="$HOME/.android-test/avd"
-adb_emu() {
-	HOME="$HOME/.android-test/adb-home" ANDROID_ADB_SERVER_PORT=5038 ADB_MDNS_AUTO_CONNECT=none \
-		ADB_MDNS_OPENSCREEN=0 adb -s "$SERIAL" "$@"
-}
+ADB_HOME="${EMU_ADB_HOME:-$HOME}"
+adb_emu() { HOME="$ADB_HOME" adb -s "$SERIAL" "$@"; }
 case "${1:-}" in -h | --help)
-	sed -n '2,4p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'
 	exit 0
 	;;
 esac
@@ -25,9 +23,11 @@ if [ "${STOP:-}" = 1 ]; then
 fi
 
 if ! adb_emu get-state >/dev/null 2>&1; then
-	echo "starting $SERIAL with sound…"
-	nohup "$SDK/emulator/emulator" -avd ac-36 -port "$PORT" -read-only -snapshot clean -no-snapshot-save \
-		-no-boot-anim -gpu host -feature -Vulkan >"${TMPDIR:-/tmp}/emu-sound.log" 2>&1 &
+	AVD="${EMU_AVD:-$("$SDK/emulator/emulator" -list-avds | head -1)}"
+	[ -n "$AVD" ] || { echo "error: no emulator yet: make one in Android Studio (Device Manager)" >&2; exit 1; }
+	echo "starting $AVD as $SERIAL with sound…"
+	HOME="$ADB_HOME" nohup "$SDK/emulator/emulator" -avd "$AVD" -port "$PORT" -read-only -no-snapshot-save \
+		-no-boot-anim -gpu host >"${TMPDIR:-/tmp}/emu-sound.log" 2>&1 &
 fi
 for _ in $(seq 1 90); do
 	[ "$(adb_emu shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
@@ -45,17 +45,14 @@ for p in RECORD_AUDIO POST_NOTIFICATIONS; do adb_emu shell pm grant app.voicepil
 adb_emu shell appops set app.voicepilot WRITE_SETTINGS allow
 adb_emu shell settings put secure enabled_accessibility_services app.voicepilot/app.voicepilot.PilotService
 adb_emu shell settings put secure accessibility_enabled 1
-adb_emu emu avd hostmicoff >/dev/null # the room stays out: demos feed recorded speech (TestDoor hear-audio)
-# A tidy status bar for recordings: 9:41, full battery and signal, no notification icons.
+adb_emu emu avd hostmicoff >/dev/null
+# A tidy screen for recordings: 9:41, full battery and signal, no notification icons or pop-ups.
 adb_emu shell settings put global sysui_demo_allowed 1
+adb_emu shell settings put global heads_up_notifications_enabled 0
 for c in "enter" "clock -e hhmm 0941" "battery -e level 100 -e plugged false" "network -e wifi show -e level 4" \
 	"network -e mobile show -e level 4 -e datatype none" "notifications -e visible false"; do
 	# shellcheck disable=SC2086 # each line is the demo command and its extras
 	adb_emu shell am broadcast -a com.android.systemui.demo -e command $c >/dev/null
 done
 adb_emu shell am start -n app.voicepilot/.MainActivity >/dev/null
-
-osascript -e 'tell application "System Events" to set frontmost of (first process whose name contains "qemu") to true' \
-	-e 'delay 0.5' -e 'tell application "System Events" to keystroke "t" using {option down, shift down}' >/dev/null 2>&1 ||
-	echo "(couldn't float the window: press ⌥⇧T on it)"
-echo "✓ $SERIAL is ready with sound. Next: make emu-key (your test key), then Pilot starts with the Start button."
+echo "✓ $SERIAL is ready. Paste your Claude key in Pilot, then tap Start."

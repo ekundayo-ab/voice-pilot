@@ -217,7 +217,7 @@ class Agent {
             if (!cancelled) pilot.say("I stopped after " + MAX_STEPS + " steps. Tell me how to continue.");
         } catch (Exception e) {
             Trace.log("error: " + e);
-            if (!cancelled) pilot.say("Problem: " + e.getMessage());
+            if (!cancelled) pilot.say("Something went wrong (" + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()) + "). Say it again?");
         } finally {
             waitingForAnswer = false;
             if (current == this) { current = null; pilot.setState(Overlay.State.IDLE); }
@@ -232,7 +232,7 @@ class Agent {
         List<BetaContentBlockParam> blocks = new ArrayList<>();
         blocks.add(BetaContentBlockParam.ofText("Screen " + screen.width + "x" + screen.height
                 + " px. Elements: #number [left,top,right,bottom]:\n" + screen.elements));
-        if (pixels || screen.count < FEW_ELEMENTS) {
+        if ((pixels || screen.count < FEW_ELEMENTS) && screen.hasPicture()) {
             blocks.add(BetaContentBlockParam.ofImage(BetaBase64ImageSource.builder()
                     .mediaType(BetaBase64ImageSource.MediaType.IMAGE_JPEG).data(screen.jpegBase64()).build()));
         }

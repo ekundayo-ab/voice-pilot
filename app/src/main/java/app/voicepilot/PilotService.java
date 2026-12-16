@@ -108,11 +108,22 @@ public class PilotService extends AccessibilityService {
 
     /** The element list; with pixels, also a screenshot (slow: the system takes 100-300 ms for one). */
     Screen capture(boolean pixels) throws Exception {
-        if (!pixels) {
-            android.graphics.Rect size = getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics().getBounds();
-            lastScreen = Screen.of(null, size.width(), size.height(), getWindows());
-            return lastScreen;
+        if (pixels) {
+            // A busy screen (a page still loading) can drop the screenshot: try again, then go on with the element list.
+            for (int attempt = 1; attempt <= 2; attempt++) {
+                try {
+                    return screenshot();
+                } catch (Exception e) {
+                    Trace.log("screenshot " + attempt + " failed: " + e);
+                }
+            }
         }
+        android.graphics.Rect size = getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics().getBounds();
+        lastScreen = Screen.of(null, size.width(), size.height(), getWindows());
+        return lastScreen;
+    }
+
+    private Screen screenshot() throws Exception {
         CompletableFuture<Bitmap> shot = new CompletableFuture<>();
         takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
             @Override public void onSuccess(ScreenshotResult r) {
@@ -124,7 +135,7 @@ public class PilotService extends AccessibilityService {
                 shot.completeExceptionally(new Exception("screenshot failed (code " + code + ")"));
             }
         });
-        Bitmap bitmap = shot.get(5, TimeUnit.SECONDS);
+        Bitmap bitmap = shot.get(3, TimeUnit.SECONDS);
         lastScreen = Screen.of(bitmap, bitmap.getWidth(), bitmap.getHeight(), getWindows());
         return lastScreen;
     }
