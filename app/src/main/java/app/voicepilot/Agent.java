@@ -173,7 +173,8 @@ class Agent {
             TOOLS.forEach(params::addTool);
 
             List<BetaContentBlockParam> first = new ArrayList<>();
-            first.add(BetaContentBlockParam.ofText("Request: " + request + (annotating
+            first.add(BetaContentBlockParam.ofText("Now: " + java.time.LocalDateTime.now().format(
+                    java.time.format.DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd HH:mm")) + ". Request: " + request + (annotating
                     ? "\n(This is a mark-up: draw it over the screen with the draw tool, shapes and short labels placed exactly on "
                     + "the things in the screenshot. Do not open an editing app. If the photo is not on screen yet, open it first. After drawing, call look once to check it sits right.)" : "")));
             first.addAll(screenBlocks(pilot, annotating));
@@ -368,7 +369,8 @@ class Agent {
 
     // Steps that depend on the moment (what's on screen, what the user says) are never replayed blindly.
     private static final java.util.Set<String> UNREPEATABLE =
-            java.util.Set.of("look", "draw", "taps", "ask_user", "wait", "set_standing_job", "clear_standing_job", "swipe", "long_press");
+            java.util.Set.of("look", "draw", "taps", "ask_user", "wait", "set_standing_job", "clear_standing_job", "swipe", "long_press",
+                "add_event"); // "tomorrow at 1" replayed next week would land on the wrong day
 
     private final List<Map<String, Object>> recorded = new ArrayList<>();
     private String currentModel = Mode.FAST.model; // named in the system prompt, so "which model are you?" has an answer
@@ -396,7 +398,7 @@ class Agent {
     private static final java.util.Set<String> NOT_ACTIONS = java.util.Set.of("look", "say", "ask_user", "wait");
     private boolean acted; // did this request change anything on the phone? Then it was a job, not a chat.
     private boolean annotating, drew;
-    private String sent; // a message went out: the task is done, nothing left to check
+    private String sent; // the app confirmed it (a message sent, an event added): done, nothing left to check
 
     private static boolean isQuestion(String request) {
         String r = request.trim().toLowerCase();
@@ -502,6 +504,13 @@ class Agent {
                 return r + " Asked \"Send it?\"; " + heard + " Do what they want (e.g. change the text with type_text replace=true), then ask again.";
             }
             case "draw": pilot.show("Drawing"); { String r = draw(pilot, in); if (!r.startsWith("Drawing failed")) drew = true; return r; }
+            case "add_event": pilot.show("Adding " + str(in, "title"));
+            {
+                String r = pilot.addEvent(str(in, "title"), str(in, "start"), in.containsKey("minutes") ? num(in, "minutes") : 60,
+                        in.containsKey("where") ? str(in, "where") : "");
+                if (r.startsWith("Added")) sent = r.substring(0, r.indexOf(" (")) + "."; // confirmed by the calendar itself
+                return r;
+            }
             case "clear_drawing": pilot.clearDrawing(); return "Cleared.";
             case "look": return "Screenshot attached below.";
             case "say": pilot.show(str(in, "text")); return "Shown.";
@@ -583,6 +592,8 @@ class Agent {
             + "WhatsApp, maps, search) finish in one step. Only tap through screens when no shortcut fits.\n"
             + "- To text or WhatsApp someone, call message: it finds the contact, types the text, asks the user and sends. "
             + "Write the text as the user would, first person (\"I'm 10 minutes late\"), not about them.\n"
+            + "- Calendar: add_event (one step). Reminders at a time: set_alarm with a label; in N minutes: set_timer. "
+            + "A bare hour means the next one coming (at 6 in the afternoon = 18:00).\n"
             + "- Prefer open_app and open_url over hunting for icons.\n"
             + "- The phone's language may differ from the user's: apps and buttons may be named in German (Gallery = Galerie, "
             + "Settings = Einstellungen, Camera = Kamera, Clock = Uhr, Files = Eigene Dateien). Match by meaning, not spelling.\n"
@@ -619,6 +630,9 @@ class Agent {
         tool("press_key", "Press a system key.",
             Map.of("key", Map.of("type", "string", "enum", List.of("back", "home", "recents", "notifications", "enter"))), "key"),
         tool("open_app", "Open an installed app by its name.", Map.of("name", STR), "name"),
+        tool("add_event", "Add an event to the phone's calendar in one step (no app). start: local time like 2026-12-17T15:00; "
+            + "minutes: length (default 60); where: optional place.",
+            Map.of("title", STR, "start", STR, "minutes", INT, "where", STR), "title", "start"),
         tool("message", "Open the chat with a contact (their name as spoken, or a number) with the text already typed in. "
             + "Then it asks the user \"Send it?\" itself and sends on yes. app: sms (default) or whatsapp.",
             Map.of("to", STR, "text", STR, "app", Map.of("type", "string", "enum", List.of("sms", "whatsapp"))), "to", "text"),

@@ -334,24 +334,69 @@ public class PilotService extends AccessibilityService {
         return row[b.length()];
     }
 
-    static volatile boolean contactsWanted;
+    static volatile String[] permissionsWanted;
+
+    /** A permission Pilot needs mid-task: shows the system prompt once, waits up to 30 s for Allow, then carries on. */
+    boolean ensure(String why, String... perms) {
+        if (granted(perms)) return true;
+        permissionsWanted = perms;
+        startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        show(why);
+        for (int i = 0; i < 60 && !granted(perms); i++) {
+            try { Thread.sleep(500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; }
+        }
+        return granted(perms);
+    }
+
+    private boolean granted(String... perms) {
+        for (String p : perms) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) return false;
+        return true;
+    }
+
+    /** Puts an event straight into the phone's main calendar: no app, no screens. start: local "2026-12-17T15:00". */
+    String addEvent(String title, String start, int minutes, String where) {
+        if (!ensure("Allow calendar so I can add " + title, android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR))
+            return "The user did not allow calendar access.";
+        java.time.LocalDateTime at;
+        try { at = java.time.LocalDateTime.parse(start.length() == 16 ? start : start.substring(0, 16)); }
+        catch (Exception e) { return "Bad start \"" + start + "\": use local time like 2026-12-17T15:00."; }
+        long from = at.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+        long calendar = -1;
+        android.net.Uri cals = android.provider.CalendarContract.Calendars.CONTENT_URI;
+        // The account's own calendar (owner = account) first; else the first one we may write to.
+        try (android.database.Cursor c = getContentResolver().query(cals, new String[]{"_id", "ownerAccount", "account_name"},
+                "calendar_access_level>=500 AND visible=1", null, null)) {
+            while (c != null && c.moveToNext()) {
+                if (calendar < 0) calendar = c.getLong(0);
+                if (c.getString(1) != null && c.getString(1).equals(c.getString(2))) { calendar = c.getLong(0); break; }
+            }
+        } catch (Exception e) { return "Could not read the calendars: " + e.getMessage(); }
+        if (calendar < 0) return "This phone has no calendar to write to (no account signed in). Tell the user.";
+        android.content.ContentValues v = new android.content.ContentValues();
+        v.put("calendar_id", calendar);
+        v.put("title", title);
+        v.put("dtstart", from);
+        v.put("dtend", from + Math.max(minutes, 5) * 60_000L);
+        v.put("eventTimezone", java.util.TimeZone.getDefault().getID());
+        if (where != null && !where.isEmpty()) v.put("eventLocation", where);
+        android.net.Uri made = getContentResolver().insert(android.provider.CalendarContract.Events.CONTENT_URI, v);
+        if (made == null) return "The calendar refused the event.";
+        android.content.ContentValues alert = new android.content.ContentValues(); // a heads-up 30 minutes before
+        alert.put("event_id", Long.parseLong(made.getLastPathSegment()));
+        alert.put("minutes", 30);
+        alert.put("method", android.provider.CalendarContract.Reminders.METHOD_ALERT);
+        getContentResolver().insert(android.provider.CalendarContract.Reminders.CONTENT_URI, alert);
+        return "Added to the calendar: " + title + ", " + at.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM, HH:mm"))
+            + " (" + minutes + " min), with a reminder 30 minutes before.";
+    }
 
     /** Opens the chat with a contact (by name, misheard names allowed, or a number), the text already typed. Sends nothing. */
     String message(String to, String text, String app) {
         String number = to.replaceAll("[^0-9+]", "");
         String name = to;
         if (number.replace("+", "").length() < 5) {
-            if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-                contactsWanted = true;
-                startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
-                show("Allow contacts so I can find " + to);
-                // One-time: wait for the user's tap on Allow, then carry on by ourselves (no "go on" needed).
-                for (int i = 0; i < 60 && checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED; i++) {
-                    try { Thread.sleep(500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return "Stopped."; }
-                }
-                if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED)
-                    return "The user did not allow contacts access. Find " + to + " in the messaging app by hand instead.";
-            }
+            if (!ensure("Allow contacts so I can find " + to, android.Manifest.permission.READ_CONTACTS))
+                return "The user did not allow contacts access. Find " + to + " in the messaging app by hand instead.";
             String[] hit = findContact(to);
             if (hit == null) return "No contact matches \"" + to + "\". Ask the user for the name as saved, or the number.";
             name = hit[0];

@@ -154,10 +154,8 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); startIfRequested(); }
     private void startIfRequested() {
         if (TestDoor.startRequested && !ListenService.running) { TestDoor.startRequested = false; onPower(); }
-        if (PilotService.contactsWanted && checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            PilotService.contactsWanted = false; // Pilot asked to message someone by name: one system prompt, then back to work
-            requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 2);
-        }
+        String[] wanted = PilotService.permissionsWanted; // asked mid-task (contacts, calendar): one system prompt, then back to work
+        if (wanted != null) { PilotService.permissionsWanted = null; requestPermissions(wanted, 2); }
     }
     @Override protected void onPause() { main.removeCallbacks(tick); super.onPause(); }
 
